@@ -1,0 +1,70 @@
+import { useParams } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { auditLogService } from '@/services/auditLog.service'
+import { PageHeader } from '@/components/common/PageHeader'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
+import { Badge } from '@/components/ui/Badge'
+import { ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
+import { formatDateTime } from '@/utils/format'
+
+export function AuditLogDetailsPage() {
+  const { id = '' } = useParams()
+
+  const query = useQuery({
+    queryKey: ['audit-logs', id],
+    queryFn: () => auditLogService.getAuditLogById(id),
+    enabled: Boolean(id),
+  })
+
+  if (query.isLoading) return <LoadingSpinner />
+  if (query.error || !query.data) {
+    return <ErrorState error={query.error} onRetry={() => query.refetch()} />
+  }
+
+  const log = query.data
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Audit Log Details"
+        breadcrumbs={[
+          { label: 'Dashboard', to: '/dashboard' },
+          { label: 'Audit Logs', to: '/audit-logs' },
+          { label: log.id },
+        ]}
+      />
+
+      <Card>
+        <CardHeader className="flex-row items-center justify-between">
+          <CardTitle>{log.action}</CardTitle>
+          <Badge variant="primary">{log.resourceType || log.resource || 'Event'}</Badge>
+        </CardHeader>
+        <CardContent className="space-y-4 text-sm">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <p className="text-xs text-slate-500">Actor</p>
+              <p className="font-medium">{log.actor?.name || log.user?.name || 'System'}</p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Resource ID</p>
+              <p className="font-mono text-xs">{log.resourceId || '—'}</p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Timestamp</p>
+              <p className="font-medium">{formatDateTime(log.createdAt || log.timestamp)}</p>
+            </div>
+          </div>
+
+          {(log.changes || log.metadata) && (
+            <div>
+              <p className="mb-2 text-xs font-semibold text-slate-500">Recorded Details</p>
+              <pre className="overflow-x-auto rounded-lg bg-slate-900 p-4 text-xs text-slate-100">
+                {JSON.stringify(log.changes || log.metadata, null, 2)}
+              </pre>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

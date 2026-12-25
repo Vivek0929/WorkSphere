@@ -1,0 +1,109 @@
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowRight, Check, Trash2 } from 'lucide-react'
+import { notificationService } from '@/services/notification.service'
+import { useToast } from '@/context/ToastContext'
+import { PageHeader } from '@/components/common/PageHeader'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
+import { Button } from '@/components/ui/Button'
+import { Badge } from '@/components/ui/Badge'
+import { ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
+import { formatDateTime } from '@/utils/format'
+
+function resolveResourceLink(resourceType?: string, resourceId?: string): string | null {
+  if (!resourceType || !resourceId) return null
+  const key = resourceType.toLowerCase()
+  if (key.includes('task')) return `/tasks/${resourceId}`
+  if (key.includes('project')) return `/projects/${resourceId}`
+  if (key.includes('document')) return `/documents/${resourceId}`
+  if (key.includes('workflow')) return `/workflows/${resourceId}`
+  if (key.includes('department')) return `/departments/${resourceId}`
+  if (key.includes('organization')) return `/organizations/${resourceId}`
+  if (key.includes('user') || key.includes('employee')) return `/employees/${resourceId}`
+  return null
+}
+
+export function NotificationDetailsPage() {
+  const { id = '' } = useParams()
+  const navigate = useNavigate()
+  const toast = useToast()
+  const queryClient = useQueryClient()
+
+  const query = useQuery({
+    queryKey: ['notifications', id],
+    queryFn: () => notificationService.getNotificationById(id),
+    enabled: Boolean(id),
+  })
+
+  const markReadMutation = useMutation({
+    mutationFn: () => notificationService.markAsRead(id),
+    onSuccess: () => {
+      toast.success('Marked as read')
+      queryClient.invalidateQueries({ queryKey: ['notifications'] })
+    },
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: () => notificationService.deleteNotification(id),
+    onSuccess: () => {
+      toast.success('Notification deleted')
+      queryClient.invalidateQueries({ queryKey: ['notifications'] })
+      navigate('/notifications', { replace: true })
+    },
+  })
+
+  if (query.isLoading) return <LoadingSpinner />
+  if (query.error || !query.data) {
+    return <ErrorState error={query.error} onRetry={() => query.refetch()} />
+  }
+
+  const notif = query.data
+  const isRead = Boolean(notif.isRead ?? notif.read)
+  const targetLink = notif.link || resolveResourceLink(notif.resourceType, notif.resourceId)
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={notif.title}
+        breadcrumbs={[
+          { label: 'Dashboard', to: '/dashboard' },
+          { label: 'Notifications', to: '/notifications' },
+          { label: 'Details' },
+        ]}
+        actions={
+          <div className="flex items-center gap-2">
+            {!isRead && (
+              <Button variant="outline" onClick={() => markReadMutation.mutate()}>
+                <Check className="h-4 w-4" />
+                Mark Read
+              </Button>
+            )}
+            <Button variant="danger" onClick={() => deleteMutation.mutate()}>
+              <Trash2 className="h-4 w-4" />
+              Delete
+            </Button>
+          </div>
+        }
+      />
+
+      <Card className="max-w-2xl">
+        <CardHeader className="flex-row items-center justify-between">
+          <CardTitle>{notif.title}</CardTitle>
+          <Badge variant={isRead ? 'default' : 'primary'}>{isRead ? 'Read' : 'Unread'}</Badge>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-slate-700 whitespace-pre-wrap">{notif.message}</p>
+          <p className="text-xs text-slate-400">Received {formatDateTime(notif.createdAt)}</p>
+          {targetLink && (
+            <Link to={targetLink}>
+              <Button variant="outline" size="sm">
+                Open Related Resource
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            </Link>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

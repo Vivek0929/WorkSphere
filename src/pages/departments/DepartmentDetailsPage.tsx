@@ -1,0 +1,260 @@
+import { useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
+import { Edit3, FolderKanban, Users } from 'lucide-react'
+import { departmentService } from '@/services/department.service'
+import { userService } from '@/services/user.service'
+import { departmentSchema } from '@/schemas/domain.schema'
+import { PERMISSIONS } from '@/constants/permissions'
+import { useToast } from '@/context/ToastContext'
+import { PageHeader } from '@/components/common/PageHeader'
+import { StatCard } from '@/components/common/StatCard'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
+import { Tabs } from '@/components/ui/Tabs'
+import { Button } from '@/components/ui/Button'
+import { Input, Select, Textarea } from '@/components/ui/Input'
+import { StatusBadge } from '@/components/common/StatusBadge'
+import { UserAvatar } from '@/components/common/UserAvatar'
+import { FormDialog } from '@/components/common/ConfirmDialog'
+import { PermissionGuard } from '@/components/guards/PermissionGuard'
+import { EmptyState, ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
+import { normalizeApiError } from '@/utils/apiError'
+
+type DepartmentValues = z.infer<typeof departmentSchema>
+
+export function DepartmentDetailsPage() {
+  const { id = '' } = useParams()
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const [activeTab, setActiveTab] = useState('employees')
+  const [editOpen, setEditOpen] = useState(false)
+
+  const deptQuery = useQuery({
+    queryKey: ['departments', id],
+    queryFn: () => departmentService.getDepartmentById(id),
+    enabled: Boolean(id),
+  })
+
+  const statsQuery = useQuery({
+    queryKey: ['departments', id, 'statistics'],
+    queryFn: () => departmentService.getDepartmentStatistics(id),
+    enabled: Boolean(id),
+    retry: false,
+  })
+
+  const employeesQuery = useQuery({
+    queryKey: ['departments', id, 'employees'],
+    queryFn: () => departmentService.getDepartmentEmployees(id),
+    enabled: Boolean(id),
+  })
+
+  const projectsQuery = useQuery({
+    queryKey: ['departments', id, 'projects'],
+    queryFn: () => departmentService.getDepartmentProjects(id),
+    enabled: Boolean(id),
+  })
+
+  const usersQuery = useQuery({
+    queryKey: ['users', 'manager-options'],
+    queryFn: () => userService.getUsers({ limit: 100 }),
+    retry: false,
+  })
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<DepartmentValues>({
+    resolver: zodResolver(departmentSchema),
+  })
+
+  useEffect(() => {
+    if (deptQuery.data) {
+      reset({
+        name: deptQuery.data.name,
+        code: deptQuery.data.code || '',
+        description: deptQuery.data.description || '',
+        managerId: deptQuery.data.managerId || deptQuery.data.manager?.id || '',
+      })
+    }
+  }, [deptQuery.data, reset])
+
+  const updateMutation = useMutation({
+    mutationFn: async (values: DepartmentValues) => {
+      const updated = await departmentService.updateDepartment(id, {
+        name: values.name,
+        code: values.code,
+        description: values.description,
+      })
+      if (values.managerId) {
+        await departmentService.assignManager(id, { managerId: values.managerId })
+      }
+      return updated
+    },
+    onSuccess: () => {
+      toast.success('Department updated')
+      queryClient.invalidateQueries({ queryKey: ['departments'] })
+      setEditOpen(false)
+    },
+    onError: (err) => toast.error('Update failed', normalizeApiError(err).message),
+  })
+
+  if (deptQuery.isLoading) return <LoadingSpinner />
+  if (deptQuery.error || !deptQuery.data) {
+    return <ErrorState error={deptQuery.error} onRetry={() => deptQuery.refetch()} />
+  }
+
+  const dept = deptQuery.data
+  const stats = statsQuery.data
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={dept.name}
+        description={dept.description || 'Department overview, staffing, and initiatives'}
+        breadcrumbs={[
+          { label: 'Dashboard', to: '/dashboard' },
+          { label: 'Departments', to: '/departments' },
+          { label: dept.name },
+        ]}
+        actions={
+          <PermissionGuard permission={PERMISSIONS.DEPARTMENTS_UPDATE}>
+            <Button onClick={() => setEditOpen(true)}>
+              <Edit3 className="h-4 w-4" />
+              Edit &amp; Assign Manager
+            </Button>
+          </PermissionGuard>
+        }
+      />
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          title="Employees"
+          value={stats?.employeeCount ?? employeesQuery.data?.pagination.total ?? dept.employeeCount ?? 0}
+          icon={<Users className="h-5 w-5" />}
+        />
+        <StatCard
+          title="Projects"
+          value={stats?.projectCount ?? projectsQuery.data?.pagination.total ?? dept.projectCount ?? 0}
+          icon={<FolderKanban className="h-5 w-5" />}
+        />
+        <StatCard
+          title="Completed Tasks"
+          value={stats?.completedTasks ?? '—'}
+        />
+        <StatCard
+          title="Manager"
+          value={dept.manager?.name || 'Unassigned'}
+        />
+      </div>
+
+      <Tabs
+        tabs={[
+          { id: 'employees', label: 'Employees', count: employeesQuery.data?.pagination.total },
+          { id: 'projects', label: 'Projects', count: projectsQuery.data?.pagination.total },
+        ]}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+      />
+
+      {activeTab === 'employees' && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Department Employees</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {employeesQuery.isLoading ? (
+              <LoadingSpinner />
+            ) : employeesQuery.error ? (
+              <ErrorState error={employeesQuery.error} onRetry={() => employeesQuery.refetch()} />
+            ) : (employeesQuery.data?.items ?? []).length === 0 ? (
+              <EmptyState title="No employees assigned to this department" />
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {employeesQuery.data!.items.map((emp) => (
+                  <li key={emp.id} className="flex items-center justify-between py-3">
+                    <div className="flex items-center gap-3">
+                      <UserAvatar name={emp.name} src={emp.avatar} size="sm" />
+                      <div>
+                        <Link
+                          to={`/employees/${emp.id}`}
+                          className="text-sm font-medium text-slate-900 hover:text-indigo-600"
+                        >
+                          {emp.name}
+                        </Link>
+                        <p className="text-xs text-slate-500">{emp.role}</p>
+                      </div>
+                    </div>
+                    <StatusBadge status={emp.status || 'active'} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {activeTab === 'projects' && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Department Projects</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {projectsQuery.isLoading ? (
+              <LoadingSpinner />
+            ) : projectsQuery.error ? (
+              <ErrorState error={projectsQuery.error} onRetry={() => projectsQuery.refetch()} />
+            ) : (projectsQuery.data?.items ?? []).length === 0 ? (
+              <EmptyState title="No projects in this department" />
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {projectsQuery.data!.items.map((p) => (
+                  <li key={p.id} className="flex items-center justify-between py-3">
+                    <Link
+                      to={`/projects/${p.id}`}
+                      className="text-sm font-medium text-slate-900 hover:text-indigo-600"
+                    >
+                      {p.name}
+                    </Link>
+                    <StatusBadge status={p.status} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      <FormDialog open={editOpen} onClose={() => setEditOpen(false)} title="Edit Department">
+        <form onSubmit={handleSubmit((v) => updateMutation.mutate(v))} className="space-y-4">
+          <Input label="Department Name" error={errors.name?.message} {...register('name')} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input label="Code" {...register('code')} />
+            <Select
+              label="Manager"
+              placeholder="Unassigned"
+              options={(usersQuery.data?.items ?? []).map((u) => ({
+                label: u.name,
+                value: u.id,
+              }))}
+              {...register('managerId')}
+            />
+          </div>
+          <Textarea label="Description" {...register('description')} />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" isLoading={updateMutation.isPending}>
+              Save Changes
+            </Button>
+          </div>
+        </form>
+      </FormDialog>
+    </div>
+  )
+}
