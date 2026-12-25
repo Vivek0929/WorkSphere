@@ -11,10 +11,80 @@ export function getEntityId(item: { id?: string; _id?: string } | null | undefin
   return item.id || item._id || ''
 }
 
-export function normalizeEntity<T extends { id?: string; _id?: string }>(item: T): T & { id: string } {
+function normalizeNestedValue(val: unknown): unknown {
+  if (Array.isArray(val)) {
+    return val.map((item) => (isRecord(item) ? normalizeEntityObject(item) : item))
+  }
+  if (isRecord(val)) {
+    return normalizeEntityObject(val)
+  }
+  return val
+}
+
+function normalizeEntityObject<T extends UnknownRecord>(item: T): T {
+  const out: UnknownRecord = { ...item }
+
+  if (typeof out._id === 'string' && !out.id) {
+    out.id = out._id
+  }
+
+  if (
+    !out.name &&
+    (typeof out.firstName === 'string' || typeof out.lastName === 'string')
+  ) {
+    const full =
+      (typeof out.fullName === 'string' && out.fullName) ||
+      `${out.firstName ?? ''} ${out.lastName ?? ''}`.trim()
+    if (full) out.name = full
+  }
+
+  if (typeof out.avatarUrl === 'string' && out.avatarUrl && !out.avatar) {
+    out.avatar = out.avatarUrl
+  }
+
+  if (typeof out.designation === 'string' && out.designation && !out.jobTitle) {
+    out.jobTitle = out.designation
+  }
+
+  const nestedKeys = [
+    'user',
+    'manager',
+    'assignee',
+    'reporter',
+    'author',
+    'uploadedBy',
+    'createdBy',
+    'updatedBy',
+    'triggeredBy',
+    'sender',
+    'recipient',
+    'department',
+    'organization',
+    'project',
+    'task',
+    'workflow',
+    'parentDepartment',
+  ]
+  for (const key of nestedKeys) {
+    if (out[key] !== undefined && out[key] !== null) {
+      out[key] = normalizeNestedValue(out[key])
+    }
+  }
+
+  if (Array.isArray(out.members)) {
+    out.members = normalizeNestedValue(out.members)
+  }
+
+  return out as T
+}
+
+export function normalizeEntity<T extends { id?: string; _id?: string }>(
+  item: T,
+): T & { id: string } {
+  const normalized = normalizeEntityObject(item as unknown as UnknownRecord)
   return {
-    ...item,
-    id: item.id || item._id || '',
+    ...(normalized as T),
+    id: (normalized.id as string) || (normalized._id as string) || '',
   }
 }
 
@@ -23,25 +93,21 @@ export function unwrapData<T>(payload: unknown): T {
     const inner = payload.data
     if (Array.isArray(inner)) {
       return inner.map((row) =>
-        isRecord(row) && ('_id' in row || 'id' in row)
-          ? normalizeEntity(row as { id?: string; _id?: string })
-          : row,
+        isRecord(row) ? normalizeEntityObject(row) : row,
       ) as unknown as T
     }
-    if (isRecord(inner) && ('_id' in inner || 'id' in inner)) {
-      return normalizeEntity(inner as { id?: string; _id?: string }) as unknown as T
+    if (isRecord(inner)) {
+      return normalizeEntityObject(inner) as unknown as T
     }
     return inner as T
   }
   if (Array.isArray(payload)) {
     return payload.map((row) =>
-      isRecord(row) && ('_id' in row || 'id' in row)
-        ? normalizeEntity(row as { id?: string; _id?: string })
-        : row,
+      isRecord(row) ? normalizeEntityObject(row) : row,
     ) as unknown as T
   }
-  if (isRecord(payload) && ('_id' in payload || 'id' in payload)) {
-    return normalizeEntity(payload as { id?: string; _id?: string }) as unknown as T
+  if (isRecord(payload)) {
+    return normalizeEntityObject(payload) as unknown as T
   }
   return payload as T
 }
@@ -60,7 +126,7 @@ export function unwrapPaginated<T>(
 
   if (Array.isArray(payload)) {
     const items = payload.map((item) =>
-      isRecord(item) ? (normalizeEntity(item as { id?: string; _id?: string }) as unknown as T) : (item as T),
+      isRecord(item) ? (normalizeEntityObject(item) as unknown as T) : (item as T),
     )
     return {
       items,
@@ -85,21 +151,12 @@ export function unwrapPaginated<T>(
     (Array.isArray(root.results) ? root.results : undefined) ??
     (Array.isArray(root.records) ? root.records : undefined) ??
     (Array.isArray(root.docs) ? root.docs : undefined) ??
-    (Array.isArray(root.users) ? root.users : undefined) ??
-    (Array.isArray(root.organizations) ? root.organizations : undefined) ??
-    (Array.isArray(root.departments) ? root.departments : undefined) ??
-    (Array.isArray(root.projects) ? root.projects : undefined) ??
-    (Array.isArray(root.tasks) ? root.tasks : undefined) ??
-    (Array.isArray(root.documents) ? root.documents : undefined) ??
-    (Array.isArray(root.attendance) ? root.attendance : undefined) ??
-    (Array.isArray(root.notifications) ? root.notifications : undefined) ??
-    (Array.isArray(root.workflows) ? root.workflows : undefined) ??
-    (Array.isArray(root.executions) ? root.executions : undefined) ??
-    (Array.isArray(root.logs) ? root.logs : undefined) ??
+    (Array.isArray(root.members) ? root.members : undefined) ??
+    (Array.isArray(root.entries) ? root.entries : undefined) ??
     []
 
   const items = rawItems.map((item) =>
-    isRecord(item) ? (normalizeEntity(item as { id?: string; _id?: string }) as unknown as T) : (item as T),
+    isRecord(item) ? (normalizeEntityObject(item) as unknown as T) : (item as T),
   )
 
   const rawMeta = (isRecord(payload.meta)
@@ -118,9 +175,17 @@ export function unwrapPaginated<T>(
   const totalPages =
     Number(rawMeta.totalPages ?? rawMeta.pages) || Math.max(1, Math.ceil(total / limit))
 
+  const pagination: PaginationMeta = { page, limit, total, totalPages }
+  if (typeof rawMeta.unreadCount === 'number') {
+    pagination.unreadCount = rawMeta.unreadCount
+  }
+  if (typeof rawMeta.overdueCount === 'number') {
+    pagination.overdueCount = rawMeta.overdueCount
+  }
+
   return {
     items,
-    pagination: { page, limit, total, totalPages },
+    pagination,
   }
 }
 

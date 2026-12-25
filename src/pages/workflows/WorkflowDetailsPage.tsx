@@ -48,8 +48,8 @@ export function WorkflowDetailsPage() {
   const executeMutation = useMutation({
     mutationFn: () => workflowService.executeWorkflow(id),
     onSuccess: (exec) => {
-      toast.success('Execution started', `Status: ${exec.status}`)
-      queryClient.invalidateQueries({ queryKey: ['workflows', id, 'executions'] })
+      toast.success('Execution completed', `Status: ${exec.status}`)
+      queryClient.invalidateQueries({ queryKey: ['workflows', id] })
     },
     onError: (err) => toast.error('Execution failed', normalizeApiError(err).message),
   })
@@ -60,7 +60,8 @@ export function WorkflowDetailsPage() {
   }
 
   const wf = wfQuery.data
-  const isActive = Boolean(wf.isActive ?? wf.status === 'active')
+  const isActive = wf.status === 'active'
+  const conditions = wf.trigger?.conditions ?? []
 
   const execColumns: ColumnDef<WorkflowExecution>[] = [
     {
@@ -122,7 +123,7 @@ export function WorkflowDetailsPage() {
         ]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <PermissionGuard permission={PERMISSIONS.WORKFLOWS_MANAGE}>
+            <PermissionGuard permission={PERMISSIONS.WORKFLOW_UPDATE}>
               <Button
                 variant="outline"
                 isLoading={toggleMutation.isPending}
@@ -132,9 +133,10 @@ export function WorkflowDetailsPage() {
                 {isActive ? 'Deactivate' : 'Activate'}
               </Button>
             </PermissionGuard>
-            <PermissionGuard permission={PERMISSIONS.WORKFLOWS_EXECUTE}>
+            <PermissionGuard permission={PERMISSIONS.WORKFLOW_EXECUTE}>
               <Button
                 variant="outline"
+                disabled={!isActive}
                 isLoading={executeMutation.isPending}
                 onClick={() => executeMutation.mutate()}
               >
@@ -142,7 +144,7 @@ export function WorkflowDetailsPage() {
                 Execute Now
               </Button>
             </PermissionGuard>
-            <PermissionGuard permission={PERMISSIONS.WORKFLOWS_UPDATE}>
+            <PermissionGuard permission={PERMISSIONS.WORKFLOW_UPDATE}>
               <Link to={`/workflows/${wf.id}/edit`}>
                 <Button>
                   <Edit3 className="h-4 w-4" />
@@ -158,7 +160,7 @@ export function WorkflowDetailsPage() {
         <Card>
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle>Trigger &amp; State</CardTitle>
-            <StatusBadge status={wf.status ?? (isActive ? 'Active' : 'Inactive')} />
+            <StatusBadge status={wf.status || 'draft'} />
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             <div>
@@ -169,7 +171,7 @@ export function WorkflowDetailsPage() {
             </div>
             <div>
               <p className="text-xs text-slate-500">Conditions</p>
-              <p className="font-medium text-slate-900">{wf.conditions?.length ?? 0} rules</p>
+              <p className="font-medium text-slate-900">{conditions.length} rules</p>
             </div>
             <div>
               <p className="text-xs text-slate-500">Actions</p>

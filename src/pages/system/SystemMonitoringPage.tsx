@@ -5,16 +5,16 @@ import { systemService } from '@/services/system.service'
 import { PERMISSIONS } from '@/constants/permissions'
 import { PageHeader } from '@/components/common/PageHeader'
 import { StatCard } from '@/components/common/StatCard'
-import { StatusBadge } from '@/components/common/StatusBadge'
 import { PermissionGuard } from '@/components/guards/PermissionGuard'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
+import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { Pagination } from '@/components/common/Pagination'
+import { Select } from '@/components/ui/Input'
 import { EmptyState, ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
 import { formatDateTime } from '@/utils/format'
 
 export function SystemMonitoringPage() {
-  const [logPage, setLogPage] = useState(1)
+  const [logLevel, setLogLevel] = useState<'app' | 'error' | 'emails'>('app')
 
   const healthQuery = useQuery({
     queryKey: ['system', 'health'],
@@ -34,8 +34,8 @@ export function SystemMonitoringPage() {
   })
 
   const logsQuery = useQuery({
-    queryKey: ['system', 'logs', logPage],
-    queryFn: () => systemService.getLogs({ page: logPage, limit: 25 }),
+    queryKey: ['system', 'logs', logLevel],
+    queryFn: () => systemService.getLogs({ level: logLevel, lines: 100 }),
     retry: false,
   })
 
@@ -46,7 +46,9 @@ export function SystemMonitoringPage() {
     logsQuery.refetch()
   }
 
-  const uptimeSeconds = healthQuery.data?.uptime ?? statusQuery.data?.uptime
+  const uptimeSeconds =
+    healthQuery.data?.uptimeSeconds ?? statusQuery.data?.application?.uptimeSeconds
+  const entries = logsQuery.data?.entries ?? []
 
   return (
     <div className="space-y-6">
@@ -66,22 +68,31 @@ export function SystemMonitoringPage() {
         <StatCard
           title="API Health"
           value={healthQuery.data?.status || (healthQuery.isError ? 'Unavailable' : 'Checking...')}
+          subtitle={healthQuery.data?.database ? `DB: ${healthQuery.data.database}` : undefined}
           icon={<Activity className="h-5 w-5" />}
         />
         <StatCard
-          title="Server Status"
-          value={statusQuery.data?.status || (statusQuery.isError ? 'Unavailable' : 'Checking...')}
+          title="Runtime"
+          value={statusQuery.data?.application?.environment || '—'}
+          subtitle={
+            statusQuery.data?.application?.nodeVersion
+              ? `Node ${statusQuery.data.application.nodeVersion}`
+              : undefined
+          }
           icon={<Server className="h-5 w-5" />}
         />
         <StatCard
           title="Database"
           value={
-            dbQuery.data?.status ||
-            (dbQuery.data?.connected ? 'Connected' : dbQuery.isError ? 'Unavailable' : 'Checking...')
+            dbQuery.data?.connected
+              ? 'Connected'
+              : dbQuery.isError
+                ? 'Unavailable'
+                : 'Disconnected'
           }
           subtitle={
             typeof dbQuery.data?.latencyMs === 'number'
-              ? `Latency: ${dbQuery.data.latencyMs} ms`
+              ? `${dbQuery.data.databaseName || ''} · ${dbQuery.data.latencyMs} ms`
               : undefined
           }
           icon={<Database className="h-5 w-5" />}
@@ -93,63 +104,70 @@ export function SystemMonitoringPage() {
               ? `${Math.floor(uptimeSeconds / 3600)}h ${Math.floor((uptimeSeconds % 3600) / 60)}m`
               : '—'
           }
+          subtitle={
+            statusQuery.data?.memory?.heapUsedMb
+              ? `Heap: ${statusQuery.data.memory.heapUsedMb} MB`
+              : undefined
+          }
         />
       </div>
 
-      {statusQuery.data?.services && statusQuery.data.services.length > 0 && (
+      {dbQuery.data?.collections && dbQuery.data.collections.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Service Checks</CardTitle>
+            <CardTitle>Database Collections ({dbQuery.data.collections.length})</CardTitle>
           </CardHeader>
-          <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {statusQuery.data.services.map((svc) => (
-              <div
-                key={svc.name}
-                className="flex items-center justify-between rounded-lg border border-slate-200 px-4 py-3"
-              >
-                <div>
-                  <p className="text-sm font-medium text-slate-900">{svc.name}</p>
-                  {typeof svc.latencyMs === 'number' && (
-                    <p className="text-xs text-slate-500">{svc.latencyMs} ms</p>
-                  )}
-                </div>
-                <StatusBadge status={svc.status} />
-              </div>
+          <CardContent className="flex flex-wrap gap-2">
+            {dbQuery.data.collections.map((col) => (
+              <Badge key={col}>{col}</Badge>
             ))}
           </CardContent>
         </Card>
       )}
 
-      <PermissionGuard permission={PERMISSIONS.SYSTEM_LOGS_READ}>
+      <PermissionGuard permission={PERMISSIONS.SYSTEM_READ}>
         <Card>
-          <CardHeader>
-            <CardTitle>System Logs</CardTitle>
+          <CardHeader className="flex-row items-center justify-between gap-4">
+            <CardTitle>System Logs ({logsQuery.data?.file || `${logLevel}.log`})</CardTitle>
+            <div className="w-44">
+              <Select
+                aria-label="Log stream level"
+                value={logLevel}
+                onChange={(e) => setLogLevel(e.target.value as typeof logLevel)}
+                options={[
+                  { label: 'App Logs (app.log)', value: 'app' },
+                  { label: 'Error Logs (error.log)', value: 'error' },
+                  { label: 'Email Logs (emails.log)', value: 'emails' },
+                ]}
+              />
+            </div>
           </CardHeader>
           <CardContent>
             {logsQuery.isLoading ? (
               <LoadingSpinner />
             ) : logsQuery.error ? (
               <ErrorState error={logsQuery.error} onRetry={() => logsQuery.refetch()} />
-            ) : (logsQuery.data?.items ?? []).length === 0 ? (
+            ) : entries.length === 0 ? (
               <EmptyState title="No system logs returned" />
             ) : (
-              <div className="space-y-2">
-                <div className="max-h-96 space-y-1.5 overflow-y-auto rounded-xl bg-slate-900 p-4 font-mono text-xs text-slate-200">
-                  {logsQuery.data!.items.map((entry, idx) => (
-                    <div key={entry.id || idx} className="leading-relaxed">
-                      <span className="text-slate-400">
-                        [{formatDateTime(entry.timestamp)}]
-                      </span>{' '}
-                      <span className="font-semibold text-indigo-400">
-                        [{(entry.level || 'info').toUpperCase()}]
-                      </span>{' '}
-                      {entry.message}
-                    </div>
-                  ))}
-                </div>
-                {logsQuery.data?.pagination && (
-                  <Pagination pagination={logsQuery.data.pagination} onPageChange={setLogPage} />
-                )}
+              <div className="max-h-96 space-y-1.5 overflow-y-auto rounded-xl bg-slate-900 p-4 font-mono text-xs text-slate-200">
+                {entries.map((entry, idx) => (
+                  <div key={idx} className="leading-relaxed">
+                    {entry.raw ? (
+                      <span>{entry.raw}</span>
+                    ) : (
+                      <>
+                        <span className="text-slate-400">
+                          [{formatDateTime(entry.timestamp)}]
+                        </span>{' '}
+                        <span className="font-semibold text-indigo-400">
+                          [{(entry.level || 'info').toUpperCase()}]
+                        </span>{' '}
+                        {entry.message || JSON.stringify(entry)}
+                      </>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
           </CardContent>

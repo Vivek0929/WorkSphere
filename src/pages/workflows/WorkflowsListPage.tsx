@@ -67,7 +67,7 @@ export function WorkflowsListPage() {
   })
 
   const workflows = query.data?.items ?? []
-  const activeCount = workflows.filter((w) => w.isActive || w.status === 'active').length
+  const activeCount = workflows.filter((w) => w.status === 'active').length
 
   const columns: ColumnDef<Workflow>[] = [
     {
@@ -87,7 +87,7 @@ export function WorkflowsListPage() {
               {wf.name}
             </Link>
             <p className="text-xs text-slate-500">
-              Trigger: {wf.trigger?.type || 'Manual / Configured'}
+              Trigger: {wf.trigger?.type || 'manual'}
             </p>
           </div>
         </div>
@@ -96,9 +96,7 @@ export function WorkflowsListPage() {
     {
       key: 'status',
       header: 'Status',
-      render: (wf) => (
-        <StatusBadge status={wf.status ?? (wf.isActive ? 'Active' : 'Inactive')} />
-      ),
+      render: (wf) => <StatusBadge status={wf.status || 'draft'} />,
     },
     {
       key: 'executions',
@@ -117,10 +115,10 @@ export function WorkflowsListPage() {
       header: 'Actions',
       className: 'text-right',
       render: (wf) => {
-        const isActive = Boolean(wf.isActive ?? wf.status === 'active')
+        const isActive = wf.status === 'active'
         return (
           <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-            <PermissionGuard permission={PERMISSIONS.WORKFLOWS_MANAGE}>
+            <PermissionGuard permission={PERMISSIONS.WORKFLOW_UPDATE}>
               <Button
                 size="sm"
                 variant="ghost"
@@ -134,17 +132,18 @@ export function WorkflowsListPage() {
                 )}
               </Button>
             </PermissionGuard>
-            <PermissionGuard permission={PERMISSIONS.WORKFLOWS_EXECUTE}>
+            <PermissionGuard permission={PERMISSIONS.WORKFLOW_EXECUTE}>
               <Button
                 size="sm"
                 variant="ghost"
-                title="Execute manually"
+                disabled={!isActive}
+                title={isActive ? 'Execute manually' : 'Activate workflow first'}
                 onClick={() => executeMutation.mutate(wf.id)}
               >
                 <Zap className="h-4 w-4 text-indigo-600" />
               </Button>
             </PermissionGuard>
-            <PermissionGuard permission={PERMISSIONS.WORKFLOWS_DELETE}>
+            <PermissionGuard permission={PERMISSIONS.WORKFLOW_DELETE}>
               <Button
                 size="sm"
                 variant="ghost"
@@ -167,7 +166,7 @@ export function WorkflowsListPage() {
         description="Configure event-driven triggers, conditions, actions, and monitor execution logs."
         breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Workflows' }]}
         actions={
-          <PermissionGuard permission={PERMISSIONS.WORKFLOWS_CREATE}>
+          <PermissionGuard permission={PERMISSIONS.WORKFLOW_CREATE}>
             <Link to="/workflows/new">
               <Button>
                 <Plus className="h-4 w-4" />
@@ -181,7 +180,7 @@ export function WorkflowsListPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard title="Total Workflows" value={query.data?.pagination.total ?? workflows.length} />
         <StatCard title="Active (Current Page)" value={activeCount} />
-        <StatCard title="Inactive (Current Page)" value={workflows.length - activeCount} />
+        <StatCard title="Draft / Inactive" value={workflows.length - activeCount} />
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -201,6 +200,7 @@ export function WorkflowsListPage() {
             setPage(1)
           }}
           options={[
+            { label: 'Draft', value: 'draft' },
             { label: 'Active', value: 'active' },
             { label: 'Inactive', value: 'inactive' },
           ]}
@@ -225,9 +225,9 @@ export function WorkflowsListPage() {
           <div className="flex items-center justify-between gap-2">
             <div>
               <p className="font-semibold text-slate-900">{wf.name}</p>
-              <p className="text-xs text-slate-500">{wf.trigger?.type || 'Configured'}</p>
+              <p className="text-xs text-slate-500">{wf.trigger?.type || 'manual'}</p>
             </div>
-            <StatusBadge status={wf.status ?? (wf.isActive ? 'Active' : 'Inactive')} />
+            <StatusBadge status={wf.status || 'draft'} />
           </div>
         )}
       />

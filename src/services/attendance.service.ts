@@ -1,10 +1,14 @@
 import { api } from './api'
 import type { ListQueryParams, PaginatedResult } from '@/types/common'
-import type { AttendanceRecord, AttendanceReportSummary } from '@/types/models'
+import type {
+  AttendanceDailyReport,
+  AttendanceMonthlyReport,
+  AttendanceRecord,
+} from '@/types/models'
 import { cleanParams, unwrapData, unwrapPaginated } from '@/utils/apiResponse'
 
 export const attendanceService = {
-  async checkIn(data?: { notes?: string }): Promise<AttendanceRecord> {
+  async checkIn(data?: { location?: string; notes?: string }): Promise<AttendanceRecord> {
     const res = await api.post('/attendance/check-in', data ?? {})
     return unwrapData<AttendanceRecord>(res.data)
   },
@@ -39,23 +43,24 @@ export const attendanceService = {
 
   async getDailyReport(params?: {
     date?: string
-    departmentId?: string
-  }): Promise<AttendanceReportSummary> {
+    department?: string
+  }): Promise<AttendanceDailyReport> {
     const res = await api.get('/attendance/reports/daily', {
       params: cleanParams(params),
     })
-    return unwrapData<AttendanceReportSummary>(res.data)
+    return unwrapData<AttendanceDailyReport>(res.data)
   },
 
   async getMonthlyReport(params?: {
     month?: string
-    year?: string
-    departmentId?: string
-  }): Promise<AttendanceReportSummary> {
+    year?: number | string
+    user?: string
+    department?: string
+  }): Promise<AttendanceMonthlyReport> {
     const res = await api.get('/attendance/reports/monthly', {
       params: cleanParams(params),
     })
-    return unwrapData<AttendanceReportSummary>(res.data)
+    return unwrapData<AttendanceMonthlyReport>(res.data)
   },
 
   async getEmployeeAttendance(

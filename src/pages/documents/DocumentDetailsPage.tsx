@@ -4,11 +4,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Edit3, Eye } from 'lucide-react'
 import { documentService } from '@/services/document.service'
 import { PERMISSIONS } from '@/constants/permissions'
+import { DOCUMENT_CATEGORIES, DOCUMENT_VISIBILITIES } from '@/constants/roles'
 import { useToast } from '@/context/ToastContext'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
-import { Input, Textarea } from '@/components/ui/Input'
+import { Input, Select, Textarea } from '@/components/ui/Input'
 import { FormDialog } from '@/components/common/ConfirmDialog'
 import { PermissionGuard } from '@/components/guards/PermissionGuard'
 import { ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
@@ -23,6 +24,8 @@ export function DocumentDetailsPage() {
   const [editOpen, setEditOpen] = useState(false)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
+  const [category, setCategory] = useState('general')
+  const [visibility, setVisibility] = useState('organization')
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [loadingPreview, setLoadingPreview] = useState(false)
 
@@ -39,7 +42,13 @@ export function DocumentDetailsPage() {
   }, [previewUrl])
 
   const updateMutation = useMutation({
-    mutationFn: () => documentService.updateDocument(id, { title, description }),
+    mutationFn: () =>
+      documentService.updateDocument(id, {
+        title,
+        description,
+        category,
+        visibility,
+      }),
     onSuccess: () => {
       toast.success('Document metadata updated')
       queryClient.invalidateQueries({ queryKey: ['documents', id] })
@@ -66,19 +75,19 @@ export function DocumentDetailsPage() {
   }
 
   const doc = docQuery.data
-  const mime = (doc.mimeType || doc.fileType || '').toLowerCase()
-  const isImage = mime.includes('image') || /\.(png|jpe?g|gif|webp)$/i.test(doc.fileName || doc.name)
-  const isPdf = mime.includes('pdf') || /\.pdf$/i.test(doc.fileName || doc.name)
+  const mime = (doc.mimeType || '').toLowerCase()
+  const isImage = mime.includes('image') || /\.(png|jpe?g|gif|webp)$/i.test(doc.originalName || '')
+  const isPdf = mime.includes('pdf') || /\.pdf$/i.test(doc.originalName || '')
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title={doc.title || doc.name}
+        title={doc.title || doc.originalName}
         description={doc.description || 'Document metadata and file preview'}
         breadcrumbs={[
           { label: 'Dashboard', to: '/dashboard' },
           { label: 'Documents', to: '/documents' },
-          { label: doc.title || doc.name },
+          { label: doc.title || doc.originalName },
         ]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -88,12 +97,12 @@ export function DocumentDetailsPage() {
                 Load Preview
               </Button>
             )}
-            <PermissionGuard permission={PERMISSIONS.DOCUMENTS_DOWNLOAD}>
+            <PermissionGuard permission={PERMISSIONS.DOCUMENT_DOWNLOAD}>
               <Button
                 variant="outline"
                 onClick={() =>
                   documentService
-                    .downloadDocument(doc.id, doc.fileName || doc.name)
+                    .downloadDocument(doc.id, doc.originalName || doc.title)
                     .catch((err) => toast.error('Download failed', normalizeApiError(err).message))
                 }
               >
@@ -101,11 +110,13 @@ export function DocumentDetailsPage() {
                 Download
               </Button>
             </PermissionGuard>
-            <PermissionGuard permission={PERMISSIONS.DOCUMENTS_UPDATE}>
+            <PermissionGuard permission={PERMISSIONS.DOCUMENT_UPDATE}>
               <Button
                 onClick={() => {
-                  setTitle(doc.title || doc.name || '')
+                  setTitle(doc.title || doc.originalName || '')
                   setDescription(doc.description || '')
+                  setCategory(doc.category || 'general')
+                  setVisibility(doc.visibility || 'organization')
                   setEditOpen(true)
                 }}
               >
@@ -121,18 +132,28 @@ export function DocumentDetailsPage() {
         <CardHeader>
           <CardTitle>Metadata</CardTitle>
         </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <CardContent className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
           <div>
-            <p className="text-xs text-slate-500">File Name</p>
-            <p className="font-medium text-slate-900">{doc.fileName || doc.name}</p>
+            <p className="text-xs text-slate-500">Original File Name</p>
+            <p className="font-medium text-slate-900">{doc.originalName}</p>
           </div>
           <div>
-            <p className="text-xs text-slate-500">Type</p>
-            <p className="font-medium text-slate-900">{doc.mimeType || doc.fileType || '—'}</p>
+            <p className="text-xs text-slate-500">MIME Type</p>
+            <p className="font-medium text-slate-900">{doc.mimeType || '—'}</p>
           </div>
           <div>
             <p className="text-xs text-slate-500">Size</p>
             <p className="font-medium text-slate-900">{formatFileSize(doc.size)}</p>
+          </div>
+          <div>
+            <p className="text-xs text-slate-500">Category / Visibility</p>
+            <p className="font-medium capitalize text-slate-900">
+              {doc.category || 'general'} · {doc.visibility || 'organization'}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-slate-500">Downloads</p>
+            <p className="font-medium text-slate-900">{doc.downloadCount ?? 0}</p>
           </div>
           <div>
             <p className="text-xs text-slate-500">Uploaded At</p>
@@ -150,13 +171,13 @@ export function DocumentDetailsPage() {
             {isImage ? (
               <img
                 src={previewUrl}
-                alt={doc.title || doc.name}
+                alt={doc.title || doc.originalName}
                 className="max-h-[560px] rounded-lg border border-slate-200 object-contain"
               />
             ) : (
               <iframe
                 src={previewUrl}
-                title={doc.title || doc.name}
+                title={doc.title || doc.originalName}
                 className="h-[600px] w-full rounded-lg border border-slate-200"
               />
             )}
@@ -173,13 +194,33 @@ export function DocumentDetailsPage() {
           className="space-y-4"
         >
           <Input label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Select
+              label="Category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              options={DOCUMENT_CATEGORIES.map((c) => ({
+                label: c.charAt(0).toUpperCase() + c.slice(1),
+                value: c,
+              }))}
+            />
+            <Select
+              label="Visibility"
+              value={visibility}
+              onChange={(e) => setVisibility(e.target.value)}
+              options={DOCUMENT_VISIBILITIES.map((v) => ({
+                label: v.charAt(0).toUpperCase() + v.slice(1),
+                value: v,
+              }))}
+            />
+          </div>
           <Textarea
             label="Description"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setEditOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" isLoading={updateMutation.isPending}>

@@ -65,7 +65,7 @@ export function AppRoutes() {
           <Route
             path="/organizations"
             element={
-              <PermissionGuard permission={PERMISSIONS.ORGANIZATIONS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.ORGANIZATION_READ} redirectToUnauthorized>
                 <OrganizationsListPage />
               </PermissionGuard>
             }
@@ -73,7 +73,7 @@ export function AppRoutes() {
           <Route
             path="/organizations/:id"
             element={
-              <PermissionGuard permission={PERMISSIONS.ORGANIZATIONS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.ORGANIZATION_READ} redirectToUnauthorized>
                 <OrganizationDetailsPage />
               </PermissionGuard>
             }
@@ -82,7 +82,7 @@ export function AppRoutes() {
             path="/organizations/:id/settings"
             element={
               <PermissionGuard
-                permission={PERMISSIONS.ORGANIZATIONS_SETTINGS_READ}
+                permission={PERMISSIONS.ORGANIZATION_SETTINGS}
                 redirectToUnauthorized
               >
                 <OrganizationSettingsPage />
@@ -94,7 +94,7 @@ export function AppRoutes() {
           <Route
             path="/employees"
             element={
-              <PermissionGuard permission={PERMISSIONS.USERS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.USER_READ} redirectToUnauthorized>
                 <EmployeesListPage />
               </PermissionGuard>
             }
@@ -102,7 +102,7 @@ export function AppRoutes() {
           <Route
             path="/employees/:id"
             element={
-              <PermissionGuard permission={PERMISSIONS.USERS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.USER_READ} redirectToUnauthorized>
                 <EmployeeDetailsPage />
               </PermissionGuard>
             }
@@ -112,7 +112,7 @@ export function AppRoutes() {
           <Route
             path="/departments"
             element={
-              <PermissionGuard permission={PERMISSIONS.DEPARTMENTS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.DEPARTMENT_READ} redirectToUnauthorized>
                 <DepartmentsListPage />
               </PermissionGuard>
             }
@@ -120,7 +120,7 @@ export function AppRoutes() {
           <Route
             path="/departments/:id"
             element={
-              <PermissionGuard permission={PERMISSIONS.DEPARTMENTS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.DEPARTMENT_READ} redirectToUnauthorized>
                 <DepartmentDetailsPage />
               </PermissionGuard>
             }
@@ -130,7 +130,7 @@ export function AppRoutes() {
           <Route
             path="/projects"
             element={
-              <PermissionGuard permission={PERMISSIONS.PROJECTS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.PROJECT_READ} redirectToUnauthorized>
                 <ProjectsListPage />
               </PermissionGuard>
             }
@@ -138,7 +138,7 @@ export function AppRoutes() {
           <Route
             path="/projects/:id"
             element={
-              <PermissionGuard permission={PERMISSIONS.PROJECTS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.PROJECT_READ} redirectToUnauthorized>
                 <ProjectDetailsPage />
               </PermissionGuard>
             }
@@ -148,7 +148,7 @@ export function AppRoutes() {
           <Route
             path="/tasks"
             element={
-              <PermissionGuard permission={PERMISSIONS.TASKS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.TASK_READ} redirectToUnauthorized>
                 <TasksListPage />
               </PermissionGuard>
             }
@@ -156,7 +156,7 @@ export function AppRoutes() {
           <Route
             path="/tasks/:id"
             element={
-              <PermissionGuard permission={PERMISSIONS.TASKS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.TASK_READ} redirectToUnauthorized>
                 <TaskDetailsPage />
               </PermissionGuard>
             }
@@ -166,7 +166,7 @@ export function AppRoutes() {
           <Route
             path="/documents"
             element={
-              <PermissionGuard permission={PERMISSIONS.DOCUMENTS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.DOCUMENT_READ} redirectToUnauthorized>
                 <DocumentsListPage />
               </PermissionGuard>
             }
@@ -174,7 +174,7 @@ export function AppRoutes() {
           <Route
             path="/documents/:id"
             element={
-              <PermissionGuard permission={PERMISSIONS.DOCUMENTS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.DOCUMENT_READ} redirectToUnauthorized>
                 <DocumentDetailsPage />
               </PermissionGuard>
             }
@@ -185,7 +185,7 @@ export function AppRoutes() {
             path="/attendance"
             element={
               <PermissionGuard
-                anyOf={[PERMISSIONS.ATTENDANCE_READ, PERMISSIONS.ATTENDANCE_READ_OWN]}
+                anyOf={[PERMISSIONS.ATTENDANCE_READ, PERMISSIONS.ATTENDANCE_CHECKIN]}
                 redirectToUnauthorized
               >
                 <AttendancePage />
@@ -194,14 +194,28 @@ export function AppRoutes() {
           />
 
           {/* Notifications */}
-          <Route path="/notifications" element={<NotificationsPage />} />
-          <Route path="/notifications/:id" element={<NotificationDetailsPage />} />
+          <Route
+            path="/notifications"
+            element={
+              <PermissionGuard permission={PERMISSIONS.NOTIFICATION_READ} redirectToUnauthorized>
+                <NotificationsPage />
+              </PermissionGuard>
+            }
+          />
+          <Route
+            path="/notifications/:id"
+            element={
+              <PermissionGuard permission={PERMISSIONS.NOTIFICATION_READ} redirectToUnauthorized>
+                <NotificationDetailsPage />
+              </PermissionGuard>
+            }
+          />
 
           {/* Workflows */}
           <Route
             path="/workflows"
             element={
-              <PermissionGuard permission={PERMISSIONS.WORKFLOWS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.WORKFLOW_READ} redirectToUnauthorized>
                 <WorkflowsListPage />
               </PermissionGuard>
             }
@@ -209,7 +223,7 @@ export function AppRoutes() {
           <Route
             path="/workflows/new"
             element={
-              <PermissionGuard permission={PERMISSIONS.WORKFLOWS_CREATE} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.WORKFLOW_CREATE} redirectToUnauthorized>
                 <WorkflowEditorPage />
               </PermissionGuard>
             }
@@ -217,7 +231,7 @@ export function AppRoutes() {
           <Route
             path="/workflows/:id"
             element={
-              <PermissionGuard permission={PERMISSIONS.WORKFLOWS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.WORKFLOW_READ} redirectToUnauthorized>
                 <WorkflowDetailsPage />
               </PermissionGuard>
             }
@@ -225,7 +239,7 @@ export function AppRoutes() {
           <Route
             path="/workflows/:id/edit"
             element={
-              <PermissionGuard permission={PERMISSIONS.WORKFLOWS_UPDATE} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.WORKFLOW_UPDATE} redirectToUnauthorized>
                 <WorkflowEditorPage />
               </PermissionGuard>
             }
@@ -233,7 +247,7 @@ export function AppRoutes() {
           <Route
             path="/workflows/:id/executions/:executionId"
             element={
-              <PermissionGuard permission={PERMISSIONS.WORKFLOWS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.WORKFLOW_READ} redirectToUnauthorized>
                 <ExecutionDetailsPage />
               </PermissionGuard>
             }
@@ -251,7 +265,7 @@ export function AppRoutes() {
           <Route
             path="/reports"
             element={
-              <PermissionGuard permission={PERMISSIONS.REPORTS_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.REPORT_READ} redirectToUnauthorized>
                 <ReportsPage />
               </PermissionGuard>
             }
@@ -262,7 +276,7 @@ export function AppRoutes() {
             path="/import-export"
             element={
               <PermissionGuard
-                anyOf={[PERMISSIONS.IMPORT_EXECUTE, PERMISSIONS.EXPORT_EXECUTE]}
+                anyOf={[PERMISSIONS.IMPORT_DATA, PERMISSIONS.EXPORT_DATA]}
                 redirectToUnauthorized
               >
                 <ImportExportPage />
@@ -290,7 +304,7 @@ export function AppRoutes() {
           <Route
             path="/activity-logs"
             element={
-              <PermissionGuard permission={PERMISSIONS.ACTIVITY_READ} redirectToUnauthorized>
+              <PermissionGuard permission={PERMISSIONS.AUDIT_READ} redirectToUnauthorized>
                 <ActivityLogsPage />
               </PermissionGuard>
             }

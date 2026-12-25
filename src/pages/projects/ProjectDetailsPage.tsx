@@ -8,8 +8,15 @@ import { Download, Edit3, Plus, UserMinus } from 'lucide-react'
 import { projectService } from '@/services/project.service'
 import { documentService } from '@/services/document.service'
 import { userService } from '@/services/user.service'
+import { departmentService } from '@/services/department.service'
 import { projectSchema } from '@/schemas/domain.schema'
-import { PROJECT_STATUSES, TASK_PRIORITIES } from '@/constants/roles'
+import {
+  PRIORITY_LABELS,
+  PROJECT_STATUSES,
+  PROJECT_STATUS_LABELS,
+  TASK_PRIORITIES,
+  getRoleLabel,
+} from '@/constants/roles'
 import { PERMISSIONS } from '@/constants/permissions'
 import { useToast } from '@/context/ToastContext'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -38,7 +45,6 @@ export function ProjectDetailsPage() {
   const [editOpen, setEditOpen] = useState(false)
   const [memberModalOpen, setMemberModalOpen] = useState(false)
   const [newMemberId, setNewMemberId] = useState('')
-  const [newMemberRole, setNewMemberRole] = useState('Member')
 
   const projectQuery = useQuery({
     queryKey: ['projects', id],
@@ -76,6 +82,12 @@ export function ProjectDetailsPage() {
     retry: false,
   })
 
+  const departmentsQuery = useQuery({
+    queryKey: ['departments', 'options'],
+    queryFn: () => departmentService.getDepartments({ limit: 100 }),
+    retry: false,
+  })
+
   const {
     register,
     handleSubmit,
@@ -88,12 +100,19 @@ export function ProjectDetailsPage() {
   useEffect(() => {
     const p = projectQuery.data
     if (p) {
+      const deptId =
+        p.department && typeof p.department === 'object'
+          ? p.department.id || p.department._id || ''
+          : typeof p.department === 'string'
+            ? p.department
+            : ''
       reset({
         name: p.name,
         code: p.code || '',
         description: p.description || '',
         status: p.status,
-        priority: p.priority || 'Medium',
+        priority: p.priority || 'medium',
+        department: deptId,
         startDate: p.startDate ? p.startDate.slice(0, 10) : '',
         endDate: p.endDate ? p.endDate.slice(0, 10) : '',
         progress: p.progress ?? 0,
@@ -102,7 +121,18 @@ export function ProjectDetailsPage() {
   }, [projectQuery.data, reset])
 
   const updateMutation = useMutation({
-    mutationFn: (values: ProjectValues) => projectService.updateProject(id, values),
+    mutationFn: (values: ProjectValues) =>
+      projectService.updateProject(id, {
+        name: values.name,
+        code: values.code,
+        description: values.description,
+        status: values.status,
+        priority: values.priority,
+        department: values.department || null,
+        startDate: values.startDate || null,
+        endDate: values.endDate || null,
+        progress: typeof values.progress === 'number' && !Number.isNaN(values.progress) ? values.progress : undefined,
+      }),
     onSuccess: () => {
       toast.success('Project updated')
       queryClient.invalidateQueries({ queryKey: ['projects', id] })
@@ -121,8 +151,7 @@ export function ProjectDetailsPage() {
   })
 
   const addMemberMutation = useMutation({
-    mutationFn: () =>
-      projectService.addProjectMember(id, { userId: newMemberId, role: newMemberRole }),
+    mutationFn: () => projectService.addProjectMember(id, { userId: newMemberId }),
     onSuccess: () => {
       toast.success('Member added to project')
       queryClient.invalidateQueries({ queryKey: ['projects', id, 'members'] })
@@ -148,6 +177,10 @@ export function ProjectDetailsPage() {
 
   const project = projectQuery.data
   const progress = Math.min(100, Math.max(0, Number(project.progress ?? 0)))
+  const deptName =
+    project.department && typeof project.department === 'object'
+      ? project.department.name
+      : project.department || '—'
 
   return (
     <div className="space-y-6">
@@ -161,7 +194,7 @@ export function ProjectDetailsPage() {
         ]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <PermissionGuard permission={PERMISSIONS.PROJECTS_UPDATE}>
+            <PermissionGuard permission={PERMISSIONS.PROJECT_UPDATE}>
               <select
                 aria-label="Update project status"
                 value={project.status}
@@ -170,7 +203,7 @@ export function ProjectDetailsPage() {
               >
                 {PROJECT_STATUSES.map((s) => (
                   <option key={s} value={s}>
-                    {s}
+                    {PROJECT_STATUS_LABELS[s]}
                   </option>
                 ))}
               </select>
@@ -184,7 +217,13 @@ export function ProjectDetailsPage() {
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard title="Status" value={project.status} />
+        <StatCard
+          title="Status"
+          value={
+            PROJECT_STATUS_LABELS[project.status as keyof typeof PROJECT_STATUS_LABELS] ||
+            project.status
+          }
+        />
         <StatCard title="Progress" value={`${progress}%`} />
         <StatCard
           title="Tasks"
@@ -192,7 +231,7 @@ export function ProjectDetailsPage() {
         />
         <StatCard
           title="Members"
-          value={membersQuery.data?.pagination.total ?? project.memberCount ?? 0}
+          value={membersQuery.data?.items.length ?? project.memberCount ?? 0}
         />
       </div>
 
@@ -200,7 +239,7 @@ export function ProjectDetailsPage() {
         tabs={[
           { id: 'overview', label: 'Overview' },
           { id: 'tasks', label: 'Tasks', count: tasksQuery.data?.pagination.total },
-          { id: 'members', label: 'Team Members', count: membersQuery.data?.pagination.total },
+          { id: 'members', label: 'Team Members', count: membersQuery.data?.items.length },
           { id: 'documents', label: 'Documents', count: documentsQuery.data?.pagination.total },
           { id: 'activity', label: 'Activity' },
         ]}
@@ -234,7 +273,7 @@ export function ProjectDetailsPage() {
               </div>
               <div>
                 <p className="text-xs text-slate-500">Department</p>
-                <p className="font-medium text-slate-900">{project.department?.name || '—'}</p>
+                <p className="font-medium text-slate-900">{deptName}</p>
               </div>
               <div>
                 <p className="text-xs text-slate-500">Start Date</p>
@@ -253,7 +292,7 @@ export function ProjectDetailsPage() {
         <Card>
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle>Project Tasks</CardTitle>
-            <Link to={`/tasks?projectId=${project.id}`}>
+            <Link to={`/tasks?project=${project.id}`}>
               <Button size="sm" variant="outline">
                 Open Task Board
               </Button>
@@ -297,7 +336,7 @@ export function ProjectDetailsPage() {
         <Card>
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle>Team Members</CardTitle>
-            <PermissionGuard permission={PERMISSIONS.PROJECTS_MEMBERS_MANAGE}>
+            <PermissionGuard permission={PERMISSIONS.PROJECT_MANAGE_MEMBERS}>
               <Button size="sm" onClick={() => setMemberModalOpen(true)}>
                 <Plus className="h-4 w-4" />
                 Add Member
@@ -314,19 +353,22 @@ export function ProjectDetailsPage() {
             ) : (
               <ul className="divide-y divide-slate-100">
                 {membersQuery.data!.items.map((m, idx) => {
-                  const uid = m.userId || m.user?.id || m.id || ''
+                  const uid = m.userId || m.user?.id || m.id || m._id || ''
                   const name = m.user?.name || m.name || 'Team Member'
                   const email = m.user?.email || m.email || ''
+                  const role = m.user?.role || m.role
                   return (
                     <li key={uid || idx} className="flex items-center justify-between py-3">
                       <div className="flex items-center gap-3">
                         <UserAvatar name={name} src={m.user?.avatar} size="sm" />
                         <div>
                           <p className="text-sm font-medium text-slate-900">{name}</p>
-                          <p className="text-xs text-slate-500">{email || m.role || 'Member'}</p>
+                          <p className="text-xs text-slate-500">
+                            {email} {role ? `· ${getRoleLabel(role)}` : ''}
+                          </p>
                         </div>
                       </div>
-                      <PermissionGuard permission={PERMISSIONS.PROJECTS_MEMBERS_MANAGE}>
+                      <PermissionGuard permission={PERMISSIONS.PROJECT_MANAGE_MEMBERS}>
                         <Button
                           size="sm"
                           variant="ghost"
@@ -349,7 +391,7 @@ export function ProjectDetailsPage() {
         <Card>
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle>Project Documents</CardTitle>
-            <Link to={`/documents?projectId=${project.id}`}>
+            <Link to={`/documents?project=${project.id}`}>
               <Button size="sm" variant="outline">
                 Open Document Library
               </Button>
@@ -371,10 +413,10 @@ export function ProjectDetailsPage() {
                         to={`/documents/${doc.id}`}
                         className="text-sm font-medium text-slate-900 hover:text-indigo-600"
                       >
-                        {doc.title || doc.name || doc.fileName}
+                        {doc.title || doc.originalName}
                       </Link>
                       <p className="text-xs text-slate-500">
-                        {doc.fileType || doc.mimeType || 'File'} · {formatFileSize(doc.size)}
+                        {doc.mimeType || 'File'} · {formatFileSize(doc.size)}
                       </p>
                     </div>
                     <Button
@@ -382,7 +424,7 @@ export function ProjectDetailsPage() {
                       variant="outline"
                       onClick={() =>
                         documentService
-                          .downloadDocument(doc.id, doc.fileName || doc.name)
+                          .downloadDocument(doc.id, doc.originalName || doc.title)
                           .catch((err) =>
                             toast.error('Download failed', normalizeApiError(err).message),
                           )
@@ -420,28 +462,43 @@ export function ProjectDetailsPage() {
         <form onSubmit={handleSubmit((v) => updateMutation.mutate(v))} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input label="Project Name" error={errors.name?.message} {...register('name')} />
-            <Input label="Project Code" {...register('code')} />
+            <Input label="Project Code" error={errors.code?.message} {...register('code')} />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Select
               label="Status"
-              options={PROJECT_STATUSES.map((s) => ({ label: s, value: s }))}
+              options={PROJECT_STATUSES.map((s) => ({
+                label: PROJECT_STATUS_LABELS[s],
+                value: s,
+              }))}
               {...register('status')}
             />
             <Select
               label="Priority"
-              options={TASK_PRIORITIES.map((p) => ({ label: p, value: p }))}
+              options={TASK_PRIORITIES.map((p) => ({
+                label: PRIORITY_LABELS[p],
+                value: p,
+              }))}
               {...register('priority')}
             />
             <Input label="Progress (%)" type="number" min={0} max={100} {...register('progress', { valueAsNumber: true })} />
           </div>
+          <Select
+            label="Department"
+            placeholder="Unassigned"
+            options={(departmentsQuery.data?.items ?? []).map((d) => ({
+              label: d.name,
+              value: d.id,
+            }))}
+            {...register('department')}
+          />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input label="Start Date" type="date" {...register('startDate')} />
             <Input label="End Date" type="date" {...register('endDate')} />
           </div>
           <Textarea label="Description" {...register('description')} />
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setEditOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" isLoading={updateMutation.isPending}>
@@ -464,17 +521,12 @@ export function ProjectDetailsPage() {
             value={newMemberId}
             onChange={(e) => setNewMemberId(e.target.value)}
             options={(usersQuery.data?.items ?? []).map((u) => ({
-              label: `${u.name} (${u.role})`,
+              label: `${u.name} (${getRoleLabel(u.role)})`,
               value: u.id,
             }))}
           />
-          <Input
-            label="Project Role"
-            value={newMemberRole}
-            onChange={(e) => setNewMemberRole(e.target.value)}
-          />
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setMemberModalOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setMemberModalOpen(false)}>
               Cancel
             </Button>
             <Button

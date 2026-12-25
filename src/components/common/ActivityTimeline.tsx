@@ -17,7 +17,7 @@ export function ActivityTimeline({ items }: { items: ActivityLog[] }) {
   return (
     <ol className="relative space-y-5 border-l border-slate-200 pl-5">
       {items.map((item, idx) => {
-        const actorName = item.actor?.name || item.user?.name || 'System'
+        const actorName = item.user?.name || 'System'
         return (
           <li key={item.id || `${idx}`} className="relative">
             <span className="absolute -left-[25px] top-1 flex h-2.5 w-2.5 rounded-full bg-indigo-600 ring-4 ring-white" />
@@ -28,15 +28,15 @@ export function ActivityTimeline({ items }: { items: ActivityLog[] }) {
                   <span className="font-normal text-slate-600">{item.action}</span>
                 </p>
                 <span className="text-xs text-slate-400">
-                  {formatDateTime(item.createdAt || item.timestamp)}
+                  {formatDateTime(item.createdAt)}
                 </span>
               </div>
               {item.description && (
                 <p className="text-xs text-slate-600">{item.description}</p>
               )}
-              {item.resourceType && (
+              {item.entityType && (
                 <p className="text-[11px] uppercase tracking-wider text-slate-400">
-                  {item.resourceType} {item.resourceId ? `#${item.resourceId}` : ''}
+                  {item.entityType} {item.entityId ? `#${item.entityId}` : ''}
                 </p>
               )}
             </div>

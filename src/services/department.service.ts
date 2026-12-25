@@ -3,6 +3,17 @@ import type { ListQueryParams, PaginatedResult } from '@/types/common'
 import type { Department, DepartmentStatistics, Project, User } from '@/types/models'
 import { cleanParams, unwrapData, unwrapPaginated } from '@/utils/apiResponse'
 
+export interface DepartmentPayload {
+  name: string
+  code: string
+  description?: string
+  manager?: string | null
+  parentDepartment?: string | null
+  status?: string
+  location?: string
+  budget?: number
+}
+
 export const departmentService = {
   async getDepartments(params?: ListQueryParams): Promise<PaginatedResult<Department>> {
     const res = await api.get('/departments', { params: cleanParams(params) })
@@ -14,12 +25,12 @@ export const departmentService = {
     return unwrapData<Department>(res.data)
   },
 
-  async createDepartment(data: Partial<Department>): Promise<Department> {
+  async createDepartment(data: DepartmentPayload): Promise<Department> {
     const res = await api.post('/departments', data)
     return unwrapData<Department>(res.data)
   },
 
-  async updateDepartment(id: string, data: Partial<Department>): Promise<Department> {
+  async updateDepartment(id: string, data: Partial<DepartmentPayload>): Promise<Department> {
     const res = await api.patch(`/departments/${id}`, data)
     return unwrapData<Department>(res.data)
   },
@@ -28,7 +39,7 @@ export const departmentService = {
     await api.delete(`/departments/${id}`)
   },
 
-  async assignManager(id: string, data: { managerId: string }): Promise<Department> {
+  async assignManager(id: string, data: { manager: string | null }): Promise<Department> {
     const res = await api.patch(`/departments/${id}/manager`, data)
     return unwrapData<Department>(res.data)
   },

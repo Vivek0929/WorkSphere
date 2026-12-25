@@ -31,7 +31,10 @@ export const documentService = {
       file: File
       title?: string
       description?: string
-      projectId?: string
+      category?: string
+      visibility?: string
+      project?: string
+      task?: string
     },
     onProgress?: (percent: number) => void,
   ): Promise<DocumentItem> {
@@ -39,7 +42,10 @@ export const documentService = {
     formData.append(env.uploadFieldName, payload.file)
     if (payload.title) formData.append('title', payload.title)
     if (payload.description) formData.append('description', payload.description)
-    if (payload.projectId) formData.append('projectId', payload.projectId)
+    if (payload.category) formData.append('category', payload.category)
+    if (payload.visibility) formData.append('visibility', payload.visibility)
+    if (payload.project) formData.append('project', payload.project)
+    if (payload.task) formData.append('task', payload.task)
 
     const res = await api.post('/documents/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
@@ -52,7 +58,17 @@ export const documentService = {
     return unwrapData<DocumentItem>(res.data)
   },
 
-  async updateDocument(id: string, data: Partial<DocumentItem>): Promise<DocumentItem> {
+  async updateDocument(
+    id: string,
+    data: {
+      title?: string
+      description?: string
+      category?: string
+      visibility?: string
+      status?: string
+      project?: string | null
+    },
+  ): Promise<DocumentItem> {
     const res = await api.patch(`/documents/${id}`, data)
     return unwrapData<DocumentItem>(res.data)
   },

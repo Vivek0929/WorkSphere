@@ -5,28 +5,46 @@ export interface OrganizationRef {
   _id?: string
   name: string
   slug?: string
+  status?: string
+  settings?: OrganizationSettings
 }
 
 export interface User {
   id: string
   _id?: string
   name: string
-  firstName?: string
-  lastName?: string
+  fullName?: string
+  firstName: string
+  lastName: string
   email: string
   role: UserRole | string
+  roleLabel?: string
   permissions?: string[]
   status?: 'active' | 'inactive' | 'suspended' | string
   isActive?: boolean
   isEmailVerified?: boolean
   avatar?: string
+  avatarUrl?: string
   phone?: string
+  designation?: string
   jobTitle?: string
+  employeeId?: string
+  dateOfJoining?: string
+  dateOfBirth?: string
+  gender?: 'male' | 'female' | 'other' | ''
+  address?: string
   departmentId?: string
-  department?: { id: string; name: string } | string
+  department?: { id?: string; _id?: string; name: string; code?: string } | string | null
+  manager?: { id?: string; _id?: string; name?: string; firstName?: string; lastName?: string; email?: string; designation?: string } | string | null
   organizationId?: string
-  organization?: OrganizationRef
+  organization?: OrganizationRef | null
   organizations?: OrganizationRef[]
+  preferences?: {
+    theme?: 'light' | 'dark' | 'system'
+    emailNotifications?: boolean
+    inAppNotifications?: boolean
+    language?: string
+  }
   createdAt?: string
   updatedAt?: string
 }
@@ -40,13 +58,20 @@ export interface AuthTokens {
 export interface LoginPayload {
   email: string
   password: string
+  organizationId?: string
+  organizationSlug?: string
 }
 
 export interface RegisterPayload {
-  name: string
+  firstName: string
+  lastName: string
   email: string
   password: string
   organizationName?: string
+  organizationId?: string
+  organizationSlug?: string
+  phone?: string
+  designation?: string
 }
 
 export interface Organization {
@@ -54,13 +79,23 @@ export interface Organization {
   _id?: string
   name: string
   slug?: string
-  description?: string
   email?: string
   phone?: string
   website?: string
+  logoUrl?: string
   address?: string
+  city?: string
+  state?: string
+  country?: string
+  postalCode?: string
   industry?: string
   status?: 'active' | 'inactive' | 'suspended' | string
+  settings?: OrganizationSettings
+  stats?: {
+    users?: number
+    departments?: number
+    projects?: number
+  }
   employeeCount?: number
   createdAt?: string
   updatedAt?: string
@@ -69,13 +104,26 @@ export interface Organization {
 export interface OrganizationSettings {
   organizationId?: string
   timezone?: string
-  workingHoursStart?: string
-  workingHoursEnd?: string
-  workingDays?: string[]
+  workingHours?: {
+    start?: string
+    end?: string
+  }
+  workingDays?: number[]
+  lateGraceMinutes?: number
+  halfDayMinutes?: number
+  currency?: string
+  dateFormat?: string
   allowSelfRegistration?: boolean
-  requireEmailVerification?: boolean
-  attendanceGraceMinutes?: number
-  notificationsEnabled?: boolean
+  notifications?: {
+    email?: boolean
+    inApp?: boolean
+  }
+  features?: {
+    attendance?: boolean
+    workflows?: boolean
+    documents?: boolean
+  }
+  maxUsers?: number
   [key: string]: unknown
 }
 
@@ -83,36 +131,65 @@ export interface Department {
   id: string
   _id?: string
   name: string
-  code?: string
+  code: string
   description?: string
-  organizationId?: string
+  organization?: string
   managerId?: string
-  manager?: Pick<User, 'id' | 'name' | 'email' | 'avatar'>
+  manager?: Pick<User, 'id' | '_id' | 'name' | 'firstName' | 'lastName' | 'email' | 'designation' | 'avatar'> | null
+  parentDepartment?: { id?: string; _id?: string; name: string; code?: string } | string | null
+  location?: string
+  budget?: number
   employeeCount?: number
   projectCount?: number
-  status?: string
+  stats?: {
+    employees?: number
+    projects?: number
+    tasks?: number
+  }
+  status?: 'active' | 'inactive' | string
   createdAt?: string
   updatedAt?: string
 }
 
 export interface DepartmentStatistics {
-  employeeCount?: number
-  activeEmployees?: number
-  projectCount?: number
-  activeProjects?: number
-  completedTasks?: number
-  pendingTasks?: number
-  attendanceRate?: number
+  departmentId?: string
+  departmentName?: string
+  employees?: {
+    total: number
+    byRole?: Record<string, number>
+    byStatus?: Record<string, number>
+  }
+  projects?: {
+    total: number
+    byStatus?: Record<string, number>
+    averageProgress?: number
+    totalBudget?: number
+  }
+  tasks?: {
+    total: number
+    byStatus?: Record<string, number>
+    completionRate?: number
+  }
+  attendanceToday?: {
+    date?: string
+    byStatus?: Record<string, number>
+    present?: number
+  }
   [key: string]: unknown
 }
 
 export interface ProjectMember {
   id?: string
+  _id?: string
   userId?: string
-  user?: Pick<User, 'id' | 'name' | 'email' | 'role' | 'avatar'>
+  user?: Pick<User, 'id' | '_id' | 'name' | 'firstName' | 'lastName' | 'email' | 'role' | 'designation' | 'avatar'>
   name?: string
+  firstName?: string
+  lastName?: string
   email?: string
   role?: string
+  designation?: string
+  status?: string
   joinedAt?: string
 }
 
@@ -120,19 +197,20 @@ export interface Project {
   id: string
   _id?: string
   name: string
-  code?: string
+  code: string
   description?: string
   status: ProjectStatus | string
   priority?: TaskPriority | string
   progress?: number
   startDate?: string
   endDate?: string
-  organizationId?: string
-  departmentId?: string
-  department?: { id: string; name: string }
-  managerId?: string
-  manager?: Pick<User, 'id' | 'name' | 'email' | 'avatar'>
-  members?: ProjectMember[]
+  budget?: number
+  tags?: string[]
+  isArchived?: boolean
+  organization?: string
+  department?: { id?: string; _id?: string; name: string; code?: string } | string | null
+  manager?: Pick<User, 'id' | '_id' | 'name' | 'firstName' | 'lastName' | 'email' | 'designation' | 'avatar'> | null
+  members?: Array<ProjectMember | User>
   memberCount?: number
   taskCount?: number
   createdAt?: string
@@ -142,10 +220,11 @@ export interface Project {
 export interface TaskComment {
   id: string
   _id?: string
-  taskId?: string
+  task?: string
   content: string
-  authorId?: string
-  author?: Pick<User, 'id' | 'name' | 'email' | 'avatar'>
+  author?: Pick<User, 'id' | '_id' | 'name' | 'firstName' | 'lastName' | 'email' | 'role' | 'avatar'>
+  isEdited?: boolean
+  editedAt?: string
   createdAt?: string
   updatedAt?: string
 }
@@ -157,15 +236,18 @@ export interface Task {
   description?: string
   status: TaskStatus | string
   priority: TaskPriority | string
+  startDate?: string
   dueDate?: string
-  projectId?: string
-  project?: { id: string; name: string }
-  assigneeId?: string
-  assignee?: Pick<User, 'id' | 'name' | 'email' | 'avatar'>
-  createdById?: string
-  createdBy?: Pick<User, 'id' | 'name' | 'email'>
+  completedAt?: string
+  isOverdue?: boolean
+  project?: { id?: string; _id?: string; name: string; code?: string; status?: string } | string
+  assignee?: Pick<User, 'id' | '_id' | 'name' | 'firstName' | 'lastName' | 'email' | 'designation' | 'avatar'> | null
+  reporter?: Pick<User, 'id' | '_id' | 'name' | 'firstName' | 'lastName' | 'email'> | null
+  department?: { id?: string; _id?: string; name: string; code?: string } | string | null
   tags?: string[]
   estimatedHours?: number
+  loggedHours?: number
+  commentCount?: number
   createdAt?: string
   updatedAt?: string
 }
@@ -173,19 +255,20 @@ export interface Task {
 export interface DocumentItem {
   id: string
   _id?: string
-  title?: string
-  name: string
-  fileName?: string
+  title: string
+  originalName: string
+  storedName?: string
   description?: string
-  fileType?: string
-  mimeType?: string
-  size?: number
-  url?: string
-  projectId?: string
-  project?: { id: string; name: string }
-  uploadedById?: string
-  uploadedBy?: Pick<User, 'id' | 'name' | 'email'>
-  tags?: string[]
+  mimeType: string
+  size: number
+  category?: 'general' | 'contract' | 'invoice' | 'report' | 'specification' | 'image' | 'other' | string
+  visibility?: 'organization' | 'project' | 'private' | string
+  status?: 'active' | 'archived' | string
+  version?: number
+  downloadCount?: number
+  project?: { id?: string; _id?: string; name: string; code?: string; status?: string } | string | null
+  task?: { id?: string; _id?: string; title: string; status?: string } | string | null
+  uploadedBy?: Pick<User, 'id' | '_id' | 'name' | 'firstName' | 'lastName' | 'email' | 'designation'> | null
   createdAt?: string
   updatedAt?: string
 }
@@ -193,29 +276,72 @@ export interface DocumentItem {
 export interface AttendanceRecord {
   id: string
   _id?: string
-  userId?: string
-  user?: Pick<User, 'id' | 'name' | 'email' | 'department'>
+  user?: Pick<User, 'id' | '_id' | 'name' | 'firstName' | 'lastName' | 'email' | 'designation' | 'department'>
   date?: string
+  dateKey?: string
   checkIn?: string
   checkOut?: string
-  workingHours?: number
-  durationMinutes?: number
-  status?: 'Present' | 'Absent' | 'Late' | 'Half Day' | 'Checked In' | string
+  workedMinutes?: number
+  overtimeMinutes?: number
+  lateMinutes?: number
+  status?: 'present' | 'late' | 'half_day' | 'absent' | 'on_leave' | string
+  location?: string
   notes?: string
+  isRegularized?: boolean
   createdAt?: string
   updatedAt?: string
 }
 
-export interface AttendanceReportSummary {
-  date?: string
-  month?: string
-  totalEmployees?: number
-  presentCount?: number
-  absentCount?: number
-  lateCount?: number
-  averageHours?: number
-  records?: AttendanceRecord[]
-  [key: string]: unknown
+export interface AttendanceDailyReport {
+  date: string
+  summary: {
+    totalRecords: number
+    present: number
+    late: number
+    halfDay: number
+    absent: number
+    onLeave: number
+    totalWorkedMinutes: number
+    averageWorkedMinutes: number
+    totalWorkedHours: number
+  }
+  records: AttendanceRecord[]
+}
+
+export interface AttendanceMonthlyReport {
+  period: {
+    label: string
+    startDate: string
+    endDate: string
+  }
+  summary: {
+    employees: number
+    totalDays: number
+    presentDays: number
+    lateDays: number
+    halfDays: number
+    absentDays: number
+    onLeaveDays: number
+    totalWorkedMinutes: number
+    totalOvertimeMinutes: number
+    totalWorkedHours: number
+    totalOvertimeHours: number
+  }
+  employees: Array<{
+    userId: string
+    firstName?: string
+    lastName?: string
+    email?: string
+    designation?: string
+    totalDays: number
+    presentDays: number
+    lateDays: number
+    halfDays: number
+    absentDays: number
+    onLeaveDays: number
+    totalWorkedHours: number
+    totalOvertimeHours: number
+  }>
 }
 
 export interface NotificationItem {
@@ -224,23 +350,28 @@ export interface NotificationItem {
   title: string
   message: string
   type?: string
+  priority?: string
   isRead?: boolean
-  read?: boolean
-  resourceType?: string
-  resourceId?: string
-  link?: string
+  readAt?: string
+  relatedModel?: string | null
+  relatedId?: string | null
+  actionUrl?: string
+  sender?: Pick<User, 'id' | '_id' | 'name' | 'firstName' | 'lastName' | 'email'> | null
+  recipient?: Pick<User, 'id' | '_id' | 'name' | 'firstName' | 'lastName' | 'email'> | string
   createdAt?: string
 }
 
 export interface WorkflowCondition {
   field: string
   operator: string
-  value: string
+  value: unknown
 }
 
 export interface WorkflowAction {
   type: string
+  order?: number
   config?: Record<string, unknown>
+  stopOnError?: boolean
 }
 
 export interface Workflow {
@@ -248,75 +379,118 @@ export interface Workflow {
   _id?: string
   name: string
   description?: string
-  isActive?: boolean
-  status?: 'active' | 'inactive' | string
-  trigger?: {
+  status?: 'draft' | 'active' | 'inactive' | string
+  trigger: {
     type: string
+    conditions?: WorkflowCondition[]
     config?: Record<string, unknown>
   }
-  conditions?: WorkflowCondition[]
-  actions?: WorkflowAction[]
+  actions: WorkflowAction[]
   executionCount?: number
+  successCount?: number
+  failureCount?: number
   lastExecutedAt?: string
+  lastExecutionStatus?: string
+  createdBy?: Pick<User, 'id' | '_id' | 'name' | 'firstName' | 'lastName' | 'email'> | null
   createdAt?: string
   updatedAt?: string
+}
+
+export interface WorkflowExecutionStep {
+  actionType: string
+  order: number
+  status: 'pending' | 'success' | 'failed' | 'skipped' | string
+  message?: string
+  result?: unknown
+  startedAt?: string
+  completedAt?: string
 }
 
 export interface WorkflowExecution {
   id: string
   _id?: string
-  workflowId?: string
-  status: 'pending' | 'running' | 'completed' | 'failed' | string
+  workflow?: { id?: string; _id?: string; name?: string; status?: string; trigger?: { type: string } } | string
+  triggerType?: string
+  triggeredBy?: Pick<User, 'id' | '_id' | 'name' | 'firstName' | 'lastName' | 'email'> | string | null
+  entityType?: string | null
+  entityId?: string | null
+  status: 'pending' | 'running' | 'success' | 'failed' | 'partial' | string
   startedAt?: string
   completedAt?: string
   durationMs?: number
-  triggeredBy?: string
   error?: string
-  logs?: Array<{
-    timestamp?: string
-    level?: string
-    message: string
-    step?: string
-  }>
+  steps?: WorkflowExecutionStep[]
   input?: Record<string, unknown>
-  output?: Record<string, unknown>
   createdAt?: string
 }
 
-export interface AnalyticsSummary {
-  kpis?: Array<{
-    label: string
-    value: string | number
-    change?: number
-    key?: string
-  }>
-  charts?: Record<string, Array<Record<string, unknown>>>
-  summary?: Record<string, string | number>
-  [key: string]: unknown
+export interface DashboardAnalytics {
+  organizationId: string | null
+  generatedAt: string
+  employees: {
+    total: number
+    active: number
+    inactive: number
+    suspended: number
+    byStatus: Record<string, number>
+    byRole: Record<string, number>
+  }
+  departments: { total: number }
+  projects: {
+    total: number
+    byStatus: Record<string, number>
+    averageProgress: number
+    totalBudget: number
+  }
+  tasks: {
+    total: number
+    byStatus: Record<string, number>
+    completed: number
+    overdue: number
+    upcomingDeadlines: number
+    completionRate: number
+  }
+  attendanceToday: {
+    date: string
+    byStatus: Record<string, number>
+    totalRecords: number
+    totalWorkedHours: number
+  }
+  workflows: {
+    total: number
+    active: number
+    byStatus: Record<string, number>
+  }
+  recentActivity: ActivityLog[]
 }
 
+export type AnalyticsResponse = Record<string, unknown>
+
 export interface ReportResult {
-  title?: string
-  generatedAt?: string
-  summary?: Record<string, string | number>
-  rows?: Array<Record<string, unknown>>
-  [key: string]: unknown
+  title: string
+  generatedAt: string
+  filters?: Record<string, unknown>
+  period?: { startDate?: string; endDate?: string }
+  summary: Record<string, unknown>
+  records: Array<Record<string, unknown>>
+  meta?: {
+    total: number
+    page: number
+    limit: number
+    totalPages: number
+  }
 }
 
 export interface ImportResult {
-  total?: number
-  imported?: number
+  entity?: string
+  totalRows?: number
   created?: number
-  updated?: number
+  skipped?: number
   failed?: number
-  duplicates?: Array<Record<string, unknown>>
   errors?: Array<{
     row?: number
-    field?: string
     message: string
   }>
-  message?: string
-  [key: string]: unknown
 }
 
 export interface AuditLog {
@@ -324,18 +498,19 @@ export interface AuditLog {
   _id?: string
   action: string
   resource?: string
-  resourceType?: string
   resourceId?: string
-  actorId?: string
-  actor?: Pick<User, 'id' | 'name' | 'email' | 'role'>
-  userId?: string
-  user?: Pick<User, 'id' | 'name' | 'email'>
+  method?: string
+  path?: string
+  statusCode?: number
+  success?: boolean
+  message?: string
+  user?: Pick<User, 'id' | '_id' | 'name' | 'firstName' | 'lastName' | 'email' | 'role'> | null
+  userEmail?: string
+  userRole?: string
   ipAddress?: string
   userAgent?: string
-  changes?: Record<string, unknown>
-  metadata?: Record<string, unknown>
+  changes?: Record<string, unknown> | null
   createdAt?: string
-  timestamp?: string
 }
 
 export interface ActivityLog {
@@ -343,47 +518,74 @@ export interface ActivityLog {
   _id?: string
   action: string
   description?: string
-  resourceType?: string
-  resourceId?: string
-  actorId?: string
-  actor?: Pick<User, 'id' | 'name' | 'email' | 'avatar'>
-  user?: Pick<User, 'id' | 'name' | 'email' | 'avatar'>
+  entityType?: string
+  entityId?: string
+  metadata?: Record<string, unknown>
+  user?: Pick<User, 'id' | '_id' | 'name' | 'firstName' | 'lastName' | 'email' | 'role' | 'avatar'> | null
   createdAt?: string
-  timestamp?: string
 }
 
 export interface SystemHealth {
-  status: 'ok' | 'healthy' | 'degraded' | 'down' | string
-  uptime?: number
+  status: 'healthy' | 'unhealthy' | string
+  uptimeSeconds?: number
+  database?: string
   timestamp?: string
-  version?: string
-  environment?: string
-  [key: string]: unknown
 }
 
 export interface SystemStatus {
-  status?: string
-  uptime?: number
-  memory?: Record<string, number | string>
-  cpu?: Record<string, number | string>
-  services?: Array<{ name: string; status: string; latencyMs?: number }>
-  [key: string]: unknown
+  application?: {
+    name?: string
+    version?: string
+    environment?: string
+    nodeVersion?: string
+    startedAt?: string
+    uptimeSeconds?: number
+    pid?: number
+    platform?: string
+    hostname?: string
+  }
+  database?: {
+    connected?: boolean
+    state?: number
+    name?: string | null
+    latencyMs?: number | null
+  }
+  memory?: {
+    rssMb?: number
+    heapUsedMb?: number
+    heapTotalMb?: number
+  }
+  system?: {
+    cpus?: number
+    totalMemoryMb?: number
+    freeMemoryMb?: number
+    loadAverage?: number[]
+  }
+  cron?: {
+    enabled?: boolean
+  }
 }
 
 export interface DatabaseStatus {
-  status?: string
-  connected?: boolean
-  name?: string
-  latencyMs?: number
-  collections?: number
-  [key: string]: unknown
+  connected: boolean
+  readyState: number
+  databaseName?: string | null
+  host?: string | null
+  latencyMs?: number | null
+  collections?: string[]
+  transactionSupport?: boolean
 }
 
-export interface SystemLogEntry {
-  id?: string
-  level?: string
-  message: string
-  timestamp?: string
-  service?: string
-  [key: string]: unknown
+export interface SystemLogsResponse {
+  level: 'app' | 'error' | 'emails' | string
+  file: string
+  date: string
+  count: number
+  entries: Array<{
+    level?: string
+    message?: string
+    timestamp?: string
+    raw?: string
+    [key: string]: unknown
+  }>
 }

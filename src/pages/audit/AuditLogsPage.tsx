@@ -30,7 +30,6 @@ export function AuditLogsPage() {
         return auditLogService.getUserAuditLogs(userId, {
           page,
           limit,
-          search: debouncedSearch,
           startDate,
           endDate,
         })
@@ -58,25 +57,31 @@ export function AuditLogsPage() {
       render: (log) => (
         <div>
           <p className="font-medium text-slate-900">
-            {log.actor?.name || log.user?.name || 'System'}
+            {log.user?.name || log.userEmail || 'System'}
           </p>
-          <p className="text-xs text-slate-500">{log.actor?.email || log.user?.email || ''}</p>
+          <p className="text-xs text-slate-500">{log.user?.email || log.userEmail || ''}</p>
         </div>
       ),
     },
     {
       key: 'action',
       header: 'Action',
-      render: (log) => <Badge variant="primary">{log.action}</Badge>,
+      render: (log) => (
+        <div className="flex items-center gap-1.5">
+          <Badge variant={log.success === false ? 'danger' : 'primary'}>{log.action}</Badge>
+        </div>
+      ),
     },
     {
       key: 'resource',
-      header: 'Resource',
+      header: 'Resource / Details',
       render: (log) => (
-        <span className="text-xs text-slate-700">
-          {log.resourceType || log.resource || '—'}{' '}
-          {log.resourceId ? `#${log.resourceId}` : ''}
-        </span>
+        <div>
+          <span className="text-xs font-medium text-slate-700">
+            {log.resource || '—'} {log.resourceId ? `#${log.resourceId}` : ''}
+          </span>
+          {log.message && <p className="text-xs text-slate-500 truncate max-w-xs">{log.message}</p>}
+        </div>
       ),
     },
     {
@@ -88,7 +93,7 @@ export function AuditLogsPage() {
           onClick={(e) => e.stopPropagation()}
           className="text-xs text-indigo-600 hover:underline"
         >
-          {formatDateTime(log.createdAt || log.timestamp)}
+          {formatDateTime(log.createdAt)}
         </Link>
       ),
     },
@@ -109,7 +114,7 @@ export function AuditLogsPage() {
             setSearch(v)
             setPage(1)
           }}
-          placeholder="Search action or resource..."
+          placeholder="Search action, email, message..."
         />
         <div className="flex flex-wrap items-center gap-3">
           <FilterDropdown

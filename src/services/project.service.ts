@@ -3,6 +3,23 @@ import type { ListQueryParams, PaginatedResult } from '@/types/common'
 import type { ActivityLog, Project, ProjectMember, Task } from '@/types/models'
 import { cleanParams, unwrapData, unwrapPaginated } from '@/utils/apiResponse'
 
+export interface ProjectPayload {
+  name: string
+  code: string
+  description?: string
+  manager?: string
+  department?: string | null
+  members?: string[]
+  status?: string
+  priority?: string
+  startDate?: string | null
+  endDate?: string | null
+  budget?: number
+  progress?: number
+  tags?: string[]
+  isArchived?: boolean
+}
+
 export const projectService = {
   async getProjects(params?: ListQueryParams): Promise<PaginatedResult<Project>> {
     const res = await api.get('/projects', { params: cleanParams(params) })
@@ -14,12 +31,12 @@ export const projectService = {
     return unwrapData<Project>(res.data)
   },
 
-  async createProject(data: Partial<Project>): Promise<Project> {
+  async createProject(data: ProjectPayload): Promise<Project> {
     const res = await api.post('/projects', data)
     return unwrapData<Project>(res.data)
   },
 
-  async updateProject(id: string, data: Partial<Project>): Promise<Project> {
+  async updateProject(id: string, data: Partial<ProjectPayload>): Promise<Project> {
     const res = await api.patch(`/projects/${id}`, data)
     return unwrapData<Project>(res.data)
   },
@@ -35,10 +52,10 @@ export const projectService = {
 
   async addProjectMember(
     id: string,
-    data: { userId: string; role?: string },
-  ): Promise<ProjectMember> {
+    data: { userId?: string; userIds?: string[] },
+  ): Promise<Project> {
     const res = await api.post(`/projects/${id}/members`, data)
-    return unwrapData<ProjectMember>(res.data)
+    return unwrapData<Project>(res.data)
   },
 
   async removeProjectMember(id: string, userId: string): Promise<void> {

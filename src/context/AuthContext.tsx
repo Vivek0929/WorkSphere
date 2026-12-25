@@ -14,6 +14,7 @@ import {
   setUnauthorizedHandler,
 } from '@/services/api'
 import { authService } from '@/services/auth.service'
+import { ROLES } from '@/constants/roles'
 import {
   hasAllPermissions as checkAllPermissions,
   hasAnyPermission as checkAnyPermission,
@@ -52,7 +53,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const syncOrganizationContext = useCallback((loadedUser: User | null) => {
     if (!loadedUser) return
     const current = getActiveOrganizationId()
-    const defaultOrg =
+
+    if (loadedUser.role === ROLES.SUPER_ADMIN) {
+      return
+    }
+
+    const ownOrg =
       loadedUser.organizationId ||
       loadedUser.organization?.id ||
       loadedUser.organization?._id ||
@@ -60,9 +66,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loadedUser.organizations?.[0]?._id ||
       null
 
-    if (!current && defaultOrg) {
-      setActiveOrganizationId(defaultOrg)
-      setActiveOrgIdState(defaultOrg)
+    if (ownOrg && current !== ownOrg) {
+      setActiveOrganizationId(ownOrg)
+      setActiveOrgIdState(ownOrg)
     }
   }, [])
 
@@ -81,6 +87,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setUnauthorizedHandler(() => {
       setUser(null)
+      setActiveOrganizationId(null)
+      setActiveOrgIdState(null)
       queryClient.clear()
     })
 
@@ -111,28 +119,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(
     async (payload: LoginPayload): Promise<User> => {
+      setActiveOrganizationId(null)
+      setActiveOrgIdState(null)
       await authService.login(payload)
       const me = await authService.getMe()
       setUser(me)
       syncOrganizationContext(me)
+      queryClient.clear()
       return me
     },
-    [syncOrganizationContext],
+    [queryClient, syncOrganizationContext],
   )
 
   const register = useCallback(
     async (payload: RegisterPayload) => {
+      setActiveOrganizationId(null)
+      setActiveOrgIdState(null)
       const res = await authService.register(payload)
       try {
         const me = await authService.getMe()
         setUser(me)
         syncOrganizationContext(me)
+        queryClient.clear()
         return { user: me, message: res.message }
       } catch {
         return res
       }
     },
-    [syncOrganizationContext],
+    [queryClient, syncOrganizationContext],
   )
 
   const logout = useCallback(async () => {

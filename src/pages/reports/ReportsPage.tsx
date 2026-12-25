@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Download, Printer } from 'lucide-react'
-import { reportService } from '@/services/report.service'
-import { exportService } from '@/services/export.service'
+import { reportService, type ReportType } from '@/services/report.service'
 import { departmentService } from '@/services/department.service'
 import { projectService } from '@/services/project.service'
 import { PERMISSIONS } from '@/constants/permissions'
@@ -18,21 +17,14 @@ import { Button } from '@/components/ui/Button'
 import { EmptyState, ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
 import { normalizeApiError } from '@/utils/apiError'
 
-type ReportTab =
-  | 'employees'
-  | 'departments'
-  | 'projects'
-  | 'tasks'
-  | 'attendance'
-  | 'workflows'
-
 export function ReportsPage() {
   const toast = useToast()
-  const [activeTab, setActiveTab] = useState<ReportTab>('employees')
+  const [activeTab, setActiveTab] = useState<ReportType>('employees')
+  const [page, setPage] = useState(1)
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
-  const [departmentId, setDepartmentId] = useState('')
-  const [projectId, setProjectId] = useState('')
+  const [department, setDepartment] = useState('')
+  const [project, setProject] = useState('')
   const [exporting, setExporting] = useState(false)
 
   const departmentsQuery = useQuery({
@@ -48,9 +40,9 @@ export function ReportsPage() {
   })
 
   const query = useQuery({
-    queryKey: ['reports', activeTab, { startDate, endDate, departmentId, projectId }],
+    queryKey: ['reports', activeTab, { page, startDate, endDate, department, project }],
     queryFn: () => {
-      const params = { startDate, endDate, departmentId, projectId }
+      const params = { page, limit: 25, startDate, endDate, department, project }
       switch (activeTab) {
         case 'departments':
           return reportService.getDepartmentReports(params)
@@ -69,15 +61,14 @@ export function ReportsPage() {
   })
 
   const handleExportCsv = async () => {
-    if (activeTab === 'workflows') return
     setExporting(true)
     try {
-      const params = { startDate, endDate, departmentId, projectId }
-      if (activeTab === 'employees') await exportService.exportEmployees(params)
-      if (activeTab === 'departments') await exportService.exportDepartments(params)
-      if (activeTab === 'projects') await exportService.exportProjects(params)
-      if (activeTab === 'tasks') await exportService.exportTasks(params)
-      if (activeTab === 'attendance') await exportService.exportAttendance(params)
+      await reportService.downloadReportCsv(activeTab, {
+        startDate,
+        endDate,
+        department,
+        project,
+      })
       toast.success('Report exported', 'CSV download started.')
     } catch (err) {
       toast.error('Export failed', normalizeApiError(err).message)
@@ -86,16 +77,26 @@ export function ReportsPage() {
     }
   }
 
-  const rows = query.data?.rows ?? []
-  const summaryEntries = query.data?.summary ? Object.entries(query.data.summary) : []
-  const keys = rows.length > 0 ? Object.keys(rows[0]).slice(0, 7) : []
+  const rows = query.data?.records ?? []
+  const scalarSummary = query.data?.summary
+    ? Object.entries(query.data.summary).filter(
+        ([, val]) => typeof val === 'string' || typeof val === 'number',
+      )
+    : []
+  const keys =
+    rows.length > 0
+      ? Object.keys(rows[0])
+          .filter((k) => k !== 'id' && k !== '_id')
+          .slice(0, 7)
+      : []
 
   const columns: ColumnDef<Record<string, unknown>>[] = keys.map((key) => ({
     key,
     header: key.replace(/([A-Z])/g, ' $1').trim(),
     render: (row) => {
       const val = row[key]
-      if (val === null || val === undefined) return '—'
+      if (val === null || val === undefined || val === '') return '—'
+      if (typeof val === 'boolean') return val ? 'Yes' : 'No'
       if (typeof val === 'object') return JSON.stringify(val)
       return String(val)
     },
@@ -113,14 +114,12 @@ export function ReportsPage() {
               <Printer className="h-4 w-4" />
               Print Report
             </Button>
-            {activeTab !== 'workflows' && (
-              <PermissionGuard permission={PERMISSIONS.EXPORT_EXECUTE}>
-                <Button onClick={handleExportCsv} isLoading={exporting}>
-                  <Download className="h-4 w-4" />
-                  Export CSV
-                </Button>
-              </PermissionGuard>
-            )}
+            <PermissionGuard permission={PERMISSIONS.REPORT_READ}>
+              <Button onClick={handleExportCsv} isLoading={exporting}>
+                <Download className="h-4 w-4" />
+                Export CSV
+              </Button>
+            </PermissionGuard>
           </div>
         }
       />
@@ -136,7 +135,10 @@ export function ReportsPage() {
             { id: 'workflows', label: 'Workflows' },
           ]}
           activeTab={activeTab}
-          onChange={(id) => setActiveTab(id as ReportTab)}
+          onChange={(id) => {
+            setActiveTab(id as ReportType)
+            setPage(1)
+          }}
         />
 
         <div className="flex flex-wrap items-center gap-3">
@@ -146,26 +148,35 @@ export function ReportsPage() {
             onChange={(r) => {
               setStartDate(r.startDate)
               setEndDate(r.endDate)
+              setPage(1)
             }}
           />
           <FilterDropdown
             label="Department"
-            value={departmentId}
-            onChange={setDepartmentId}
+            value={department}
+            onChange={(v) => {
+              setDepartment(v)
+              setPage(1)
+            }}
             options={(departmentsQuery.data?.items ?? []).map((d) => ({
               label: d.name,
               value: d.id,
             }))}
           />
-          <FilterDropdown
-            label="Project"
-            value={projectId}
-            onChange={setProjectId}
-            options={(projectsQuery.data?.items ?? []).map((p) => ({
-              label: p.name,
-              value: p.id,
-            }))}
-          />
+          {activeTab === 'tasks' && (
+            <FilterDropdown
+              label="Project"
+              value={project}
+              onChange={(v) => {
+                setProject(v)
+                setPage(1)
+              }}
+              options={(projectsQuery.data?.items ?? []).map((p) => ({
+                label: p.name,
+                value: p.id,
+              }))}
+            />
+          )}
         </div>
       </div>
 
@@ -175,13 +186,13 @@ export function ReportsPage() {
         <ErrorState error={query.error} onRetry={() => query.refetch()} />
       ) : (
         <div className="space-y-6">
-          {summaryEntries.length > 0 && (
+          {scalarSummary.length > 0 && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {summaryEntries.map(([key, val]) => (
+              {scalarSummary.map(([key, val]) => (
                 <StatCard
                   key={key}
                   title={key.replace(/([A-Z])/g, ' $1').trim()}
-                  value={val}
+                  value={val as string | number}
                 />
               ))}
             </div>
@@ -189,14 +200,16 @@ export function ReportsPage() {
 
           {rows.length === 0 ? (
             <EmptyState
-              title="No report rows matched your filters"
+              title="No report records matched your filters"
               description="Adjust the date range or filters to generate report records."
             />
           ) : (
             <DataTable
               data={rows}
               columns={columns}
-              keyExtractor={(_, idx) => String(idx)}
+              keyExtractor={(row, idx) => String(row.id ?? idx)}
+              pagination={query.data?.meta}
+              onPageChange={setPage}
             />
           )}
         </div>

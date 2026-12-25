@@ -5,6 +5,7 @@ import { Download, FileText, Trash2, Upload } from 'lucide-react'
 import { documentService } from '@/services/document.service'
 import { projectService } from '@/services/project.service'
 import { PERMISSIONS } from '@/constants/permissions'
+import { DOCUMENT_CATEGORIES, DOCUMENT_VISIBILITIES } from '@/constants/roles'
 import { useToast } from '@/context/ToastContext'
 import { useDebounce } from '@/hooks/useDebounce'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -14,6 +15,7 @@ import { DataTable, type ColumnDef } from '@/components/tables/DataTable'
 import { FileUploader } from '@/components/common/FileUploader'
 import { ConfirmDialog, FormDialog } from '@/components/common/ConfirmDialog'
 import { PermissionGuard } from '@/components/guards/PermissionGuard'
+import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Input, Select, Textarea } from '@/components/ui/Input'
 import type { DocumentItem } from '@/types/models'
@@ -29,34 +31,40 @@ export function DocumentsListPage() {
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(10)
   const [search, setSearch] = useState('')
-  const [fileType, setFileType] = useState('')
-  const [projectId, setProjectId] = useState(searchParams.get('projectId') || '')
+  const [category, setCategory] = useState('')
+  const [visibility, setVisibility] = useState('')
+  const [projectId, setProjectId] = useState(
+    searchParams.get('project') || searchParams.get('projectId') || '',
+  )
   const debouncedSearch = useDebounce(search)
 
   const [uploadOpen, setUploadOpen] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
+  const [uploadCategory, setUploadCategory] = useState('general')
+  const [uploadVisibility, setUploadVisibility] = useState('')
   const [uploadProjectId, setUploadProjectId] = useState(projectId)
   const [progress, setProgress] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<DocumentItem | null>(null)
 
   const docsQuery = useQuery({
-    queryKey: ['documents', { page, limit, search: debouncedSearch, fileType, projectId }],
+    queryKey: ['documents', { page, limit, search: debouncedSearch, category, visibility, projectId }],
     queryFn: () => {
       if (projectId) {
         return documentService.getProjectDocuments(projectId, {
           page,
           limit,
           search: debouncedSearch,
-          fileType,
+          category,
         })
       }
       return documentService.getDocuments({
         page,
         limit,
         search: debouncedSearch,
-        fileType,
+        category,
+        visibility,
       })
     },
   })
@@ -75,7 +83,9 @@ export function DocumentsListPage() {
           file,
           title: title || file.name,
           description: description || undefined,
-          projectId: uploadProjectId || undefined,
+          category: uploadCategory || undefined,
+          visibility: uploadVisibility || undefined,
+          project: uploadProjectId || undefined,
         },
         setProgress,
       )
@@ -109,32 +119,40 @@ export function DocumentsListPage() {
     {
       key: 'name',
       header: 'Document',
-      render: (doc) => (
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
-            <FileText className="h-4 w-4" />
+      render: (doc) => {
+        const projName = typeof doc.project === 'object' ? doc.project?.name : undefined
+        return (
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+              <FileText className="h-4 w-4" />
+            </div>
+            <div>
+              <Link
+                to={`/documents/${doc.id}`}
+                onClick={(e) => e.stopPropagation()}
+                className="font-semibold text-slate-900 hover:text-indigo-600"
+              >
+                {doc.title || doc.originalName}
+              </Link>
+              <p className="text-xs text-slate-500">
+                {projName || doc.uploadedBy?.name || 'General'}
+              </p>
+            </div>
           </div>
-          <div>
-            <Link
-              to={`/documents/${doc.id}`}
-              onClick={(e) => e.stopPropagation()}
-              className="font-semibold text-slate-900 hover:text-indigo-600"
-            >
-              {doc.title || doc.name || doc.fileName}
-            </Link>
-            <p className="text-xs text-slate-500">
-              {doc.project?.name || doc.uploadedBy?.name || 'General'}
-            </p>
-          </div>
-        </div>
-      ),
+        )
+      },
     },
     {
-      key: 'type',
-      header: 'Type',
+      key: 'category',
+      header: 'Category',
+      render: (doc) => <Badge>{doc.category || 'general'}</Badge>,
+    },
+    {
+      key: 'visibility',
+      header: 'Visibility',
       render: (doc) => (
-        <span className="text-xs uppercase text-slate-600">
-          {doc.fileType || doc.mimeType || 'File'}
+        <span className="text-xs capitalize text-slate-600">
+          {doc.visibility || 'organization'}
         </span>
       ),
     },
@@ -154,21 +172,21 @@ export function DocumentsListPage() {
       className: 'text-right',
       render: (doc) => (
         <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-          <PermissionGuard permission={PERMISSIONS.DOCUMENTS_DOWNLOAD}>
+          <PermissionGuard permission={PERMISSIONS.DOCUMENT_DOWNLOAD}>
             <Button
               size="sm"
               variant="ghost"
               aria-label="Download document"
               onClick={() =>
                 documentService
-                  .downloadDocument(doc.id, doc.fileName || doc.name)
+                  .downloadDocument(doc.id, doc.originalName || doc.title)
                   .catch((err) => toast.error('Download failed', normalizeApiError(err).message))
               }
             >
               <Download className="h-4 w-4 text-indigo-600" />
             </Button>
           </PermissionGuard>
-          <PermissionGuard permission={PERMISSIONS.DOCUMENTS_DELETE}>
+          <PermissionGuard permission={PERMISSIONS.DOCUMENT_DELETE}>
             <Button
               size="sm"
               variant="ghost"
@@ -190,7 +208,7 @@ export function DocumentsListPage() {
         description="Upload, preview, manage metadata, and download enterprise files."
         breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Documents' }]}
         actions={
-          <PermissionGuard permission={PERMISSIONS.DOCUMENTS_UPLOAD}>
+          <PermissionGuard permission={PERMISSIONS.DOCUMENT_UPLOAD}>
             <Button onClick={() => setUploadOpen(true)}>
               <Upload className="h-4 w-4" />
               Upload Document
@@ -222,19 +240,31 @@ export function DocumentsListPage() {
             }))}
           />
           <FilterDropdown
-            label="Type"
-            value={fileType}
+            label="Category"
+            value={category}
             onChange={(v) => {
-              setFileType(v)
+              setCategory(v)
               setPage(1)
             }}
-            options={[
-              { label: 'PDF', value: 'pdf' },
-              { label: 'Image', value: 'image' },
-              { label: 'Spreadsheet', value: 'spreadsheet' },
-              { label: 'Document', value: 'document' },
-            ]}
+            options={DOCUMENT_CATEGORIES.map((c) => ({
+              label: c.charAt(0).toUpperCase() + c.slice(1),
+              value: c,
+            }))}
           />
+          {!projectId && (
+            <FilterDropdown
+              label="Visibility"
+              value={visibility}
+              onChange={(v) => {
+                setVisibility(v)
+                setPage(1)
+              }}
+              options={DOCUMENT_VISIBILITIES.map((v) => ({
+                label: v.charAt(0).toUpperCase() + v.slice(1),
+                value: v,
+              }))}
+            />
+          )}
         </div>
       </div>
 
@@ -256,7 +286,7 @@ export function DocumentsListPage() {
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="truncate font-semibold text-slate-900">
-                {doc.title || doc.name || doc.fileName}
+                {doc.title || doc.originalName}
               </p>
               <p className="text-xs text-slate-500">{formatFileSize(doc.size)}</p>
             </div>
@@ -265,7 +295,7 @@ export function DocumentsListPage() {
               variant="outline"
               onClick={(e) => {
                 e.stopPropagation()
-                documentService.downloadDocument(doc.id, doc.fileName || doc.name)
+                documentService.downloadDocument(doc.id, doc.originalName || doc.title)
               }}
             >
               <Download className="h-3.5 w-3.5" />
@@ -286,7 +316,7 @@ export function DocumentsListPage() {
             file={file}
             onFileSelect={setFile}
             progress={progress}
-            label="Click or drag a file to upload"
+            label="Click or drag a file to upload (max 10 MB)"
           />
           <Input
             label="Document Title"
@@ -294,6 +324,27 @@ export function DocumentsListPage() {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Select
+              label="Category"
+              value={uploadCategory}
+              onChange={(e) => setUploadCategory(e.target.value)}
+              options={DOCUMENT_CATEGORIES.map((c) => ({
+                label: c.charAt(0).toUpperCase() + c.slice(1),
+                value: c,
+              }))}
+            />
+            <Select
+              label="Visibility"
+              placeholder="Default (Org or Project)"
+              value={uploadVisibility}
+              onChange={(e) => setUploadVisibility(e.target.value)}
+              options={DOCUMENT_VISIBILITIES.map((v) => ({
+                label: v.charAt(0).toUpperCase() + v.slice(1),
+                value: v,
+              }))}
+            />
+          </div>
           <Select
             label="Project (optional)"
             placeholder="General Library"
@@ -310,7 +361,7 @@ export function DocumentsListPage() {
             onChange={(e) => setDescription(e.target.value)}
           />
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setUploadOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setUploadOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={!file} isLoading={uploadMutation.isPending}>
@@ -325,7 +376,7 @@ export function DocumentsListPage() {
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
         title="Delete Document"
-        description={`Delete "${deleteTarget?.title || deleteTarget?.name}"?`}
+        description={`Delete "${deleteTarget?.title || deleteTarget?.originalName}"?`}
         confirmLabel="Delete"
         isLoading={deleteMutation.isPending}
       />

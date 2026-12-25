@@ -58,7 +58,15 @@ export function DepartmentsListPage() {
   })
 
   const createMutation = useMutation({
-    mutationFn: (values: DepartmentValues) => departmentService.createDepartment(values),
+    mutationFn: (values: DepartmentValues) =>
+      departmentService.createDepartment({
+        name: values.name,
+        code: values.code,
+        description: values.description || undefined,
+        manager: values.manager || undefined,
+        location: values.location || undefined,
+        budget: typeof values.budget === 'number' && !Number.isNaN(values.budget) ? values.budget : undefined,
+      }),
     onSuccess: (created) => {
       toast.success('Department created', created.name)
       queryClient.invalidateQueries({ queryKey: ['departments'] })
@@ -123,7 +131,7 @@ export function DepartmentsListPage() {
       className: 'text-right',
       render: (dept) => (
         <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
-          <PermissionGuard permission={PERMISSIONS.DEPARTMENTS_DELETE}>
+          <PermissionGuard permission={PERMISSIONS.DEPARTMENT_DELETE}>
             <Button
               size="sm"
               variant="ghost"
@@ -145,7 +153,7 @@ export function DepartmentsListPage() {
         description="Structure organizational units, managers, and team assignments."
         breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Departments' }]}
         actions={
-          <PermissionGuard permission={PERMISSIONS.DEPARTMENTS_CREATE}>
+          <PermissionGuard permission={PERMISSIONS.DEPARTMENT_CREATE}>
             <Button onClick={() => setCreateOpen(true)}>
               <Plus className="h-4 w-4" />
               New Department
@@ -194,9 +202,11 @@ export function DepartmentsListPage() {
 
       <FormDialog open={createOpen} onClose={() => setCreateOpen(false)} title="Create Department">
         <form onSubmit={handleSubmit((v) => createMutation.mutate(v))} className="space-y-4">
-          <Input label="Department Name" error={errors.name?.message} {...register('name')} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input label="Department Code" placeholder="ENG" {...register('code')} />
+            <Input label="Department Name" error={errors.name?.message} {...register('name')} />
+            <Input label="Department Code" placeholder="ENG" error={errors.code?.message} {...register('code')} />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               label="Department Manager"
               placeholder="Select manager (optional)"
@@ -204,12 +214,13 @@ export function DepartmentsListPage() {
                 label: u.name,
                 value: u.id,
               }))}
-              {...register('managerId')}
+              {...register('manager')}
             />
+            <Input label="Location" placeholder="Building A" {...register('location')} />
           </div>
           <Textarea label="Description" {...register('description')} />
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" isLoading={createMutation.isPending}>

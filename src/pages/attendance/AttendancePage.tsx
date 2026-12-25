@@ -5,6 +5,7 @@ import { CalendarCheck2, Clock, Edit3 } from 'lucide-react'
 import { attendanceService } from '@/services/attendance.service'
 import { userService } from '@/services/user.service'
 import { PERMISSIONS } from '@/constants/permissions'
+import { ATTENDANCE_STATUSES, ATTENDANCE_STATUS_LABELS } from '@/constants/roles'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -30,7 +31,7 @@ export function AttendancePage() {
   const queryClient = useQueryClient()
 
   const canReadAll = hasPermission(PERMISSIONS.ATTENDANCE_READ)
-  const canReports = hasPermission(PERMISSIONS.ATTENDANCE_REPORTS)
+  const canReports = hasPermission(PERMISSIONS.ATTENDANCE_REPORT)
 
   const [activeTab, setActiveTab] = useState<'my' | 'all' | 'calendar' | 'reports'>('my')
   const [page, setPage] = useState(1)
@@ -43,7 +44,7 @@ export function AttendancePage() {
   const [reportMonth, setReportMonth] = useState(() => format(new Date(), 'yyyy-MM'))
 
   const [editingRecord, setEditingRecord] = useState<AttendanceRecord | null>(null)
-  const [editStatus, setEditStatus] = useState('')
+  const [editStatus, setEditStatus] = useState('present')
   const [editNotes, setEditNotes] = useState('')
 
   const myQuery = useQuery({
@@ -75,10 +76,7 @@ export function AttendancePage() {
 
   const monthlyReportQuery = useQuery({
     queryKey: ['attendance', 'reports', 'monthly', reportMonth],
-    queryFn: () => {
-      const [year, month] = reportMonth.split('-')
-      return attendanceService.getMonthlyReport({ year, month })
-    },
+    queryFn: () => attendanceService.getMonthlyReport({ month: reportMonth }),
     enabled: canReports && activeTab === 'reports',
   })
 
@@ -113,6 +111,7 @@ export function AttendancePage() {
       return attendanceService.updateAttendance(editingRecord.id, {
         status: editStatus,
         notes: editNotes,
+        isRegularized: true,
       })
     },
     onSuccess: () => {
@@ -159,14 +158,14 @@ export function AttendancePage() {
       header: 'Working Hours',
       render: (r) => (
         <span className="text-xs font-medium text-slate-700">
-          {formatDurationHours(r.workingHours, r.durationMinutes)}
+          {formatDurationHours(undefined, r.workedMinutes)}
         </span>
       ),
     },
     {
       key: 'status',
       header: 'Status',
-      render: (r) => <StatusBadge status={r.status || 'Present'} />,
+      render: (r) => <StatusBadge status={r.status || 'present'} />,
     },
     ...(hasPermission(PERMISSIONS.ATTENDANCE_UPDATE)
       ? [
@@ -180,7 +179,7 @@ export function AttendancePage() {
                 variant="ghost"
                 onClick={() => {
                   setEditingRecord(r)
-                  setEditStatus(r.status || 'Present')
+                  setEditStatus(r.status || 'present')
                   setEditNotes(r.notes || '')
                 }}
               >
@@ -197,6 +196,9 @@ export function AttendancePage() {
     end: endOfMonth(today),
   })
 
+  const dailySummary = dailyReportQuery.data?.summary
+  const monthlySummary = monthlyReportQuery.data?.summary
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -204,8 +206,8 @@ export function AttendancePage() {
         description="Track check-ins, working hours, attendance history, and daily/monthly reports."
         breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Attendance' }]}
         actions={
-          <div className="flex items-center gap-2">
-            <PermissionGuard permission={PERMISSIONS.ATTENDANCE_CHECKIN}>
+          <PermissionGuard permission={PERMISSIONS.ATTENDANCE_CHECKIN}>
+            <div className="flex items-center gap-2">
               <Button
                 variant="outline"
                 disabled={isCheckedIn || checkInMutation.isPending || checkOutMutation.isPending}
@@ -215,8 +217,6 @@ export function AttendancePage() {
                 <Clock className="h-4 w-4 text-emerald-600" />
                 Check In
               </Button>
-            </PermissionGuard>
-            <PermissionGuard permission={PERMISSIONS.ATTENDANCE_CHECKOUT}>
               <Button
                 disabled={!isCheckedIn || checkOutMutation.isPending || checkInMutation.isPending}
                 isLoading={checkOutMutation.isPending}
@@ -225,8 +225,8 @@ export function AttendancePage() {
                 <CalendarCheck2 className="h-4 w-4" />
                 Check Out
               </Button>
-            </PermissionGuard>
-          </div>
+            </div>
+          </PermissionGuard>
         }
       />
 
@@ -238,7 +238,7 @@ export function AttendancePage() {
         />
         <StatCard
           title="Latest Working Hours"
-          value={formatDurationHours(latestRecord?.workingHours, latestRecord?.durationMinutes)}
+          value={formatDurationHours(undefined, latestRecord?.workedMinutes)}
         />
         <StatCard
           title="Recorded Sessions"
@@ -311,8 +311,9 @@ export function AttendancePage() {
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-7">
               {calendarDays.map((day) => {
                 const iso = format(day, 'yyyy-MM-dd')
-                const record = myRecords.find((r) =>
-                  (r.date || r.checkIn || '').startsWith(iso),
+                const record = myRecords.find(
+                  (r) =>
+                    r.dateKey === iso || (r.date || r.checkIn || '').startsWith(iso),
                 )
                 return (
                   <div
@@ -323,7 +324,7 @@ export function AttendancePage() {
                       {format(day, 'd EEE')}
                     </span>
                     {record ? (
-                      <StatusBadge status={record.status || 'Present'} />
+                      <StatusBadge status={record.status || 'present'} />
                     ) : (
                       <span className="text-[11px] text-slate-400">—</span>
                     )}
@@ -359,19 +360,19 @@ export function AttendancePage() {
                 <div className="grid grid-cols-2 gap-3 text-sm">
                   <div className="rounded-lg bg-slate-50 p-3">
                     <p className="text-xs text-slate-500">Present</p>
-                    <p className="text-lg font-bold">{dailyReportQuery.data?.presentCount ?? '—'}</p>
+                    <p className="text-lg font-bold">{dailySummary?.present ?? 0}</p>
                   </div>
                   <div className="rounded-lg bg-slate-50 p-3">
                     <p className="text-xs text-slate-500">Absent</p>
-                    <p className="text-lg font-bold">{dailyReportQuery.data?.absentCount ?? '—'}</p>
+                    <p className="text-lg font-bold">{dailySummary?.absent ?? 0}</p>
                   </div>
                   <div className="rounded-lg bg-slate-50 p-3">
                     <p className="text-xs text-slate-500">Late</p>
-                    <p className="text-lg font-bold">{dailyReportQuery.data?.lateCount ?? '—'}</p>
+                    <p className="text-lg font-bold">{dailySummary?.late ?? 0}</p>
                   </div>
                   <div className="rounded-lg bg-slate-50 p-3">
-                    <p className="text-xs text-slate-500">Avg Hours</p>
-                    <p className="text-lg font-bold">{dailyReportQuery.data?.averageHours ?? '—'}</p>
+                    <p className="text-xs text-slate-500">Total Hours</p>
+                    <p className="text-lg font-bold">{dailySummary?.totalWorkedHours ?? 0} hrs</p>
                   </div>
                 </div>
               )}
@@ -399,26 +400,20 @@ export function AttendancePage() {
               ) : (
                 <div className="grid grid-cols-2 gap-3 text-sm">
                   <div className="rounded-lg bg-slate-50 p-3">
-                    <p className="text-xs text-slate-500">Total Staff</p>
-                    <p className="text-lg font-bold">
-                      {monthlyReportQuery.data?.totalEmployees ?? '—'}
-                    </p>
+                    <p className="text-xs text-slate-500">Employees Tracked</p>
+                    <p className="text-lg font-bold">{monthlySummary?.employees ?? 0}</p>
                   </div>
                   <div className="rounded-lg bg-slate-50 p-3">
                     <p className="text-xs text-slate-500">Present Days</p>
-                    <p className="text-lg font-bold">
-                      {monthlyReportQuery.data?.presentCount ?? '—'}
-                    </p>
+                    <p className="text-lg font-bold">{monthlySummary?.presentDays ?? 0}</p>
                   </div>
                   <div className="rounded-lg bg-slate-50 p-3">
                     <p className="text-xs text-slate-500">Late Arrivals</p>
-                    <p className="text-lg font-bold">{monthlyReportQuery.data?.lateCount ?? '—'}</p>
+                    <p className="text-lg font-bold">{monthlySummary?.lateDays ?? 0}</p>
                   </div>
                   <div className="rounded-lg bg-slate-50 p-3">
-                    <p className="text-xs text-slate-500">Avg Hours</p>
-                    <p className="text-lg font-bold">
-                      {monthlyReportQuery.data?.averageHours ?? '—'}
-                    </p>
+                    <p className="text-xs text-slate-500">Total Worked</p>
+                    <p className="text-lg font-bold">{monthlySummary?.totalWorkedHours ?? 0} hrs</p>
                   </div>
                 </div>
               )}
@@ -430,7 +425,7 @@ export function AttendancePage() {
       <FormDialog
         open={Boolean(editingRecord)}
         onClose={() => setEditingRecord(null)}
-        title="Update Attendance Record"
+        title="Regularize Attendance Record"
         size="sm"
       >
         <div className="space-y-4">
@@ -438,16 +433,14 @@ export function AttendancePage() {
             label="Status"
             value={editStatus}
             onChange={(e) => setEditStatus(e.target.value)}
-            options={[
-              { label: 'Present', value: 'Present' },
-              { label: 'Late', value: 'Late' },
-              { label: 'Half Day', value: 'Half Day' },
-              { label: 'Absent', value: 'Absent' },
-            ]}
+            options={ATTENDANCE_STATUSES.map((s) => ({
+              label: ATTENDANCE_STATUS_LABELS[s],
+              value: s,
+            }))}
           />
           <Input label="Notes" value={editNotes} onChange={(e) => setEditNotes(e.target.value)} />
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setEditingRecord(null)}>
+            <Button type="button" variant="outline" onClick={() => setEditingRecord(null)}>
               Cancel
             </Button>
             <Button isLoading={updateMutation.isPending} onClick={() => updateMutation.mutate()}>

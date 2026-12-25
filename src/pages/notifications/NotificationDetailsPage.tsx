@@ -10,16 +10,15 @@ import { Badge } from '@/components/ui/Badge'
 import { ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
 import { formatDateTime } from '@/utils/format'
 
-function resolveResourceLink(resourceType?: string, resourceId?: string): string | null {
-  if (!resourceType || !resourceId) return null
-  const key = resourceType.toLowerCase()
-  if (key.includes('task')) return `/tasks/${resourceId}`
-  if (key.includes('project')) return `/projects/${resourceId}`
-  if (key.includes('document')) return `/documents/${resourceId}`
-  if (key.includes('workflow')) return `/workflows/${resourceId}`
-  if (key.includes('department')) return `/departments/${resourceId}`
-  if (key.includes('organization')) return `/organizations/${resourceId}`
-  if (key.includes('user') || key.includes('employee')) return `/employees/${resourceId}`
+function resolveResourceLink(relatedModel?: string | null, relatedId?: string | null): string | null {
+  if (!relatedModel || !relatedId) return null
+  const key = relatedModel.toLowerCase()
+  if (key.includes('task')) return `/tasks/${relatedId}`
+  if (key.includes('project')) return `/projects/${relatedId}`
+  if (key.includes('document')) return `/documents/${relatedId}`
+  if (key.includes('workflow')) return `/workflows/${relatedId}`
+  if (key.includes('attendance')) return '/attendance'
+  if (key.includes('user')) return `/employees/${relatedId}`
   return null
 }
 
@@ -58,8 +57,9 @@ export function NotificationDetailsPage() {
   }
 
   const notif = query.data
-  const isRead = Boolean(notif.isRead ?? notif.read)
-  const targetLink = notif.link || resolveResourceLink(notif.resourceType, notif.resourceId)
+  const isRead = Boolean(notif.isRead)
+  const targetLink =
+    notif.actionUrl || resolveResourceLink(notif.relatedModel, notif.relatedId)
 
   return (
     <div className="space-y-6">
@@ -89,7 +89,10 @@ export function NotificationDetailsPage() {
       <Card className="max-w-2xl">
         <CardHeader className="flex-row items-center justify-between">
           <CardTitle>{notif.title}</CardTitle>
-          <Badge variant={isRead ? 'default' : 'primary'}>{isRead ? 'Read' : 'Unread'}</Badge>
+          <div className="flex items-center gap-2">
+            {notif.type && <Badge>{notif.type}</Badge>}
+            <Badge variant={isRead ? 'default' : 'primary'}>{isRead ? 'Read' : 'Unread'}</Badge>
+          </div>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-slate-700 whitespace-pre-wrap">{notif.message}</p>

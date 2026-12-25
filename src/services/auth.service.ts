@@ -1,4 +1,4 @@
-import { api, clearAuthTokens, setAuthTokens } from './api'
+import { api, clearAuthTokens, getRefreshToken, setAuthTokens } from './api'
 import type { LoginPayload, RegisterPayload, User } from '@/types/models'
 import { unwrapData } from '@/utils/apiResponse'
 
@@ -21,6 +21,66 @@ function extractAndStoreTokens(payload: unknown): void {
   }
 }
 
+interface MePayload {
+  user?: User
+  role?: { name?: string; label?: string; permissions?: string[] }
+  permissions?: string[]
+}
+
+function normalizeUserRecord(
+  rawUser: User,
+  permissions?: string[],
+  roleLabel?: string,
+): User {
+  const id = rawUser.id || rawUser._id || ''
+  const firstName = rawUser.firstName || ''
+  const lastName = rawUser.lastName || ''
+  const name =
+    rawUser.name ||
+    rawUser.fullName ||
+    `${firstName} ${lastName}`.trim() ||
+    rawUser.email
+
+  const orgObj =
+    rawUser.organization && typeof rawUser.organization === 'object'
+      ? {
+          ...rawUser.organization,
+          id: rawUser.organization.id || rawUser.organization._id || '',
+        }
+      : null
+
+  const organizationId =
+    rawUser.organizationId ||
+    orgObj?.id ||
+    (typeof rawUser.organization === 'string' ? rawUser.organization : undefined)
+
+  const departmentId =
+    rawUser.departmentId ||
+    (rawUser.department && typeof rawUser.department === 'object'
+      ? rawUser.department.id || rawUser.department._id
+      : typeof rawUser.department === 'string'
+        ? rawUser.department
+        : undefined)
+
+  return {
+    ...rawUser,
+    id,
+    name,
+    firstName,
+    lastName,
+    roleLabel: roleLabel || rawUser.roleLabel,
+    permissions:
+      Array.isArray(permissions) && permissions.length > 0
+        ? permissions
+        : rawUser.permissions,
+    avatar: rawUser.avatar || rawUser.avatarUrl,
+    jobTitle: rawUser.jobTitle || rawUser.designation,
+    organization: orgObj,
+    organizationId,
+    departmentId,
+  }
+}
+
 export const authService = {
   async register(data: RegisterPayload) {
     const res = await api.post('/auth/register', data)
@@ -35,8 +95,9 @@ export const authService = {
   },
 
   async logout() {
+    const refreshToken = getRefreshToken()
     try {
-      await api.post('/auth/logout')
+      await api.post('/auth/logout', refreshToken ? { refreshToken } : {})
     } finally {
       clearAuthTokens()
     }
@@ -48,8 +109,8 @@ export const authService = {
     return unwrapData<Record<string, unknown>>(res.data)
   },
 
-  async forgotPassword(email: string) {
-    const res = await api.post('/auth/forgot-password', { email })
+  async forgotPassword(email: string, org?: { organizationId?: string; organizationSlug?: string }) {
+    const res = await api.post('/auth/forgot-password', { email, ...org })
     return unwrapData<{ message?: string }>(res.data)
   },
 
@@ -68,20 +129,20 @@ export const authService = {
     return unwrapData<{ message?: string }>(res.data)
   },
 
-  async resendVerification(email: string) {
-    const res = await api.post('/auth/resend-verification', { email })
+  async resendVerification() {
+    const res = await api.post('/auth/resend-verification')
     return unwrapData<{ message?: string }>(res.data)
   },
 
   async getMe(): Promise<User> {
     const res = await api.get('/auth/me')
-    const data = unwrapData<User | { user: User }>(res.data)
-    if ('user' in data && data.user) {
-      return {
-        ...data.user,
-        id: data.user.id || data.user._id || '',
-      }
+    const data = unwrapData<MePayload | User>(res.data)
+    if (data && typeof data === 'object' && 'user' in data && data.user) {
+      const permissions =
+        (Array.isArray(data.permissions) ? data.permissions : undefined) ??
+        (Array.isArray(data.role?.permissions) ? data.role?.permissions : undefined)
+      return normalizeUserRecord(data.user, permissions, data.role?.label)
     }
-    return data as User
+    return normalizeUserRecord(data as User)
   },
 }

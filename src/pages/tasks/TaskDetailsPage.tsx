@@ -8,7 +8,12 @@ import { Edit3, MessageSquarePlus, Trash2 } from 'lucide-react'
 import { taskService } from '@/services/task.service'
 import { userService } from '@/services/user.service'
 import { taskSchema } from '@/schemas/domain.schema'
-import { TASK_PRIORITIES, TASK_STATUSES } from '@/constants/roles'
+import {
+  PRIORITY_LABELS,
+  TASK_PRIORITIES,
+  TASK_STATUSES,
+  TASK_STATUS_LABELS,
+} from '@/constants/roles'
 import { PERMISSIONS } from '@/constants/permissions'
 import { useToast } from '@/context/ToastContext'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -76,15 +81,31 @@ export function TaskDetailsPage() {
         description: t.description || '',
         status: t.status,
         priority: t.priority,
-        assigneeId: t.assigneeId || t.assignee?.id || '',
+        assignee: t.assignee?.id || t.assignee?._id || '',
         dueDate: t.dueDate ? t.dueDate.slice(0, 10) : '',
         estimatedHours: t.estimatedHours,
+        loggedHours: t.loggedHours,
       })
     }
   }, [taskQuery.data, reset])
 
   const updateMutation = useMutation({
-    mutationFn: (values: TaskValues) => taskService.updateTask(id, values),
+    mutationFn: (values: TaskValues) =>
+      taskService.updateTask(id, {
+        title: values.title,
+        description: values.description,
+        status: values.status,
+        priority: values.priority,
+        dueDate: values.dueDate || null,
+        estimatedHours:
+          typeof values.estimatedHours === 'number' && !Number.isNaN(values.estimatedHours)
+            ? values.estimatedHours
+            : undefined,
+        loggedHours:
+          typeof values.loggedHours === 'number' && !Number.isNaN(values.loggedHours)
+            ? values.loggedHours
+            : undefined,
+      }),
     onSuccess: () => {
       toast.success('Task updated')
       queryClient.invalidateQueries({ queryKey: ['tasks', id] })
@@ -112,7 +133,7 @@ export function TaskDetailsPage() {
   })
 
   const assignMutation = useMutation({
-    mutationFn: (assigneeId: string | null) => taskService.assignTask(id, { assigneeId }),
+    mutationFn: (assignee: string | null) => taskService.assignTask(id, { assignee }),
     onSuccess: () => {
       toast.success('Assignee updated')
       queryClient.invalidateQueries({ queryKey: ['tasks', id] })
@@ -151,6 +172,8 @@ export function TaskDetailsPage() {
   }
 
   const task = taskQuery.data
+  const projectName =
+    typeof task.project === 'object' ? task.project?.name : task.project || '—'
 
   return (
     <div className="space-y-6">
@@ -163,7 +186,7 @@ export function TaskDetailsPage() {
           { label: task.title },
         ]}
         actions={
-          <PermissionGuard permission={PERMISSIONS.TASKS_UPDATE}>
+          <PermissionGuard permission={PERMISSIONS.TASK_UPDATE}>
             <Button onClick={() => setEditOpen(true)}>
               <Edit3 className="h-4 w-4" />
               Edit Task
@@ -179,7 +202,7 @@ export function TaskDetailsPage() {
               <CardTitle>Comments</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <PermissionGuard permission={PERMISSIONS.TASKS_COMMENT}>
+              <PermissionGuard permission={PERMISSIONS.TASK_COMMENT}>
                 <form
                   onSubmit={(e) => {
                     e.preventDefault()
@@ -255,7 +278,7 @@ export function TaskDetailsPage() {
                           <p className="text-sm text-slate-700 whitespace-pre-wrap">
                             {comment.content}
                           </p>
-                          <PermissionGuard permission={PERMISSIONS.TASKS_COMMENT}>
+                          <PermissionGuard permission={PERMISSIONS.TASK_COMMENT}>
                             <div className="flex items-center gap-1 shrink-0">
                               <Button
                                 size="sm"
@@ -307,13 +330,16 @@ export function TaskDetailsPage() {
             <div>
               <p className="mb-1 text-xs text-slate-500">Status</p>
               <PermissionGuard
-                permission={PERMISSIONS.TASKS_UPDATE}
+                permission={PERMISSIONS.TASK_UPDATE}
                 fallback={<StatusBadge status={task.status} />}
               >
                 <Select
                   value={task.status}
                   onChange={(e) => statusMutation.mutate(e.target.value)}
-                  options={TASK_STATUSES.map((s) => ({ label: s, value: s }))}
+                  options={TASK_STATUSES.map((s) => ({
+                    label: TASK_STATUS_LABELS[s],
+                    value: s,
+                  }))}
                 />
               </PermissionGuard>
             </div>
@@ -321,13 +347,16 @@ export function TaskDetailsPage() {
             <div>
               <p className="mb-1 text-xs text-slate-500">Priority</p>
               <PermissionGuard
-                permission={PERMISSIONS.TASKS_UPDATE}
+                permission={PERMISSIONS.TASK_ASSIGN}
                 fallback={<PriorityBadge priority={task.priority} />}
               >
                 <Select
                   value={task.priority}
                   onChange={(e) => priorityMutation.mutate(e.target.value)}
-                  options={TASK_PRIORITIES.map((p) => ({ label: p, value: p }))}
+                  options={TASK_PRIORITIES.map((p) => ({
+                    label: PRIORITY_LABELS[p],
+                    value: p,
+                  }))}
                 />
               </PermissionGuard>
             </div>
@@ -335,11 +364,11 @@ export function TaskDetailsPage() {
             <div>
               <p className="mb-1 text-xs text-slate-500">Assignee</p>
               <PermissionGuard
-                permission={PERMISSIONS.TASKS_ASSIGN}
+                permission={PERMISSIONS.TASK_ASSIGN}
                 fallback={<p className="font-medium">{task.assignee?.name || 'Unassigned'}</p>}
               >
                 <Select
-                  value={task.assigneeId || task.assignee?.id || ''}
+                  value={task.assignee?.id || task.assignee?._id || ''}
                   placeholder="Unassigned"
                   onChange={(e) => assignMutation.mutate(e.target.value || null)}
                   options={(usersQuery.data?.items ?? []).map((u) => ({
@@ -352,12 +381,23 @@ export function TaskDetailsPage() {
 
             <div>
               <p className="text-xs text-slate-500">Project</p>
-              <p className="font-medium text-slate-900">{task.project?.name || '—'}</p>
+              <p className="font-medium text-slate-900">{projectName}</p>
             </div>
 
             <div>
               <p className="text-xs text-slate-500">Deadline</p>
               <p className="font-medium text-slate-900">{formatDate(task.dueDate)}</p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <p className="text-xs text-slate-500">Estimated</p>
+                <p className="font-medium text-slate-900">{task.estimatedHours ?? 0}h</p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Logged</p>
+                <p className="font-medium text-slate-900">{task.loggedHours ?? 0}h</p>
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -369,22 +409,39 @@ export function TaskDetailsPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               label="Status"
-              options={TASK_STATUSES.map((s) => ({ label: s, value: s }))}
+              options={TASK_STATUSES.map((s) => ({
+                label: TASK_STATUS_LABELS[s],
+                value: s,
+              }))}
               {...register('status')}
             />
             <Select
               label="Priority"
-              options={TASK_PRIORITIES.map((p) => ({ label: p, value: p }))}
+              options={TASK_PRIORITIES.map((p) => ({
+                label: PRIORITY_LABELS[p],
+                value: p,
+              }))}
               {...register('priority')}
             />
           </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Input label="Due Date" type="date" {...register('dueDate')} />
-            <Input label="Estimated Hours" type="number" step="0.5" {...register('estimatedHours', { valueAsNumber: true })} />
+            <Input
+              label="Estimated (hrs)"
+              type="number"
+              step="0.5"
+              {...register('estimatedHours', { setValueAs: (v) => (v === '' ? undefined : Number(v)) })}
+            />
+            <Input
+              label="Logged (hrs)"
+              type="number"
+              step="0.5"
+              {...register('loggedHours', { setValueAs: (v) => (v === '' ? undefined : Number(v)) })}
+            />
           </div>
           <Textarea label="Description" {...register('description')} />
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setEditOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" isLoading={updateMutation.isPending}>

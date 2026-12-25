@@ -3,13 +3,16 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell, CheckCheck, Plus, Trash2 } from 'lucide-react'
 import { notificationService } from '@/services/notification.service'
+import { userService } from '@/services/user.service'
 import { PERMISSIONS } from '@/constants/permissions'
+import { NOTIFICATION_PRIORITIES, NOTIFICATION_TYPES } from '@/constants/roles'
+import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { Input, Textarea } from '@/components/ui/Input'
+import { Input, Select, Textarea } from '@/components/ui/Input'
 import { Pagination } from '@/components/common/Pagination'
 import { FormDialog } from '@/components/common/ConfirmDialog'
 import { PermissionGuard } from '@/components/guards/PermissionGuard'
@@ -18,6 +21,7 @@ import { formatDateTime } from '@/utils/format'
 import { normalizeApiError } from '@/utils/apiError'
 
 export function NotificationsPage() {
+  const { hasPermission } = useAuth()
   const toast = useToast()
   const queryClient = useQueryClient()
 
@@ -26,7 +30,9 @@ export function NotificationsPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [title, setTitle] = useState('')
   const [message, setMessage] = useState('')
-  const [userId, setUserId] = useState('')
+  const [recipient, setRecipient] = useState('')
+  const [type, setType] = useState('info')
+  const [priority, setPriority] = useState('normal')
 
   const query = useQuery({
     queryKey: ['notifications', { page, unreadOnly }],
@@ -34,6 +40,13 @@ export function NotificationsPage() {
       unreadOnly
         ? notificationService.getUnreadNotifications({ page, limit: 15 })
         : notificationService.getNotifications({ page, limit: 15 }),
+  })
+
+  const usersQuery = useQuery({
+    queryKey: ['users', 'options'],
+    queryFn: () => userService.getUsers({ limit: 100 }),
+    enabled: hasPermission(PERMISSIONS.USER_READ) && hasPermission(PERMISSIONS.NOTIFICATION_CREATE),
+    retry: false,
   })
 
   const markReadMutation = useMutation({
@@ -62,9 +75,11 @@ export function NotificationsPage() {
   const createMutation = useMutation({
     mutationFn: () =>
       notificationService.createNotification({
+        recipient,
         title,
         message,
-        userId: userId || undefined,
+        type,
+        priority,
       }),
     onSuccess: () => {
       toast.success('Notification sent')
@@ -72,7 +87,7 @@ export function NotificationsPage() {
       setCreateOpen(false)
       setTitle('')
       setMessage('')
-      setUserId('')
+      setRecipient('')
     },
     onError: (err) => toast.error('Send failed', normalizeApiError(err).message),
   })
@@ -106,7 +121,7 @@ export function NotificationsPage() {
               <CheckCheck className="h-4 w-4" />
               Mark All Read
             </Button>
-            <PermissionGuard permission={PERMISSIONS.NOTIFICATIONS_CREATE}>
+            <PermissionGuard permission={PERMISSIONS.NOTIFICATION_CREATE}>
               <Button size="sm" onClick={() => setCreateOpen(true)}>
                 <Plus className="h-4 w-4" />
                 Send Notification
@@ -131,7 +146,7 @@ export function NotificationsPage() {
           <CardContent className="p-0">
             <ul className="divide-y divide-slate-100">
               {items.map((item) => {
-                const isRead = Boolean(item.isRead ?? item.read)
+                const isRead = Boolean(item.isRead)
                 return (
                   <li
                     key={item.id}
@@ -148,6 +163,7 @@ export function NotificationsPage() {
                           {item.title}
                         </Link>
                         {!isRead && <Badge variant="primary">Unread</Badge>}
+                        {item.type && <Badge>{item.type}</Badge>}
                       </div>
                       <p className="text-sm text-slate-600">{item.message}</p>
                       <p className="text-xs text-slate-400">{formatDateTime(item.createdAt)}</p>
@@ -190,6 +206,47 @@ export function NotificationsPage() {
           }}
           className="space-y-4"
         >
+          {(usersQuery.data?.items?.length ?? 0) > 0 ? (
+            <Select
+              label="Recipient"
+              placeholder="Select recipient"
+              required
+              value={recipient}
+              onChange={(e) => setRecipient(e.target.value)}
+              options={(usersQuery.data?.items ?? []).map((u) => ({
+                label: `${u.name} (${u.email})`,
+                value: u.id,
+              }))}
+            />
+          ) : (
+            <Input
+              label="Recipient User ID"
+              required
+              placeholder="24-char user ObjectId"
+              value={recipient}
+              onChange={(e) => setRecipient(e.target.value)}
+            />
+          )}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Select
+              label="Type"
+              value={type}
+              onChange={(e) => setType(e.target.value)}
+              options={NOTIFICATION_TYPES.map((t) => ({
+                label: t.charAt(0).toUpperCase() + t.slice(1),
+                value: t,
+              }))}
+            />
+            <Select
+              label="Priority"
+              value={priority}
+              onChange={(e) => setPriority(e.target.value)}
+              options={NOTIFICATION_PRIORITIES.map((p) => ({
+                label: p.charAt(0).toUpperCase() + p.slice(1),
+                value: p,
+              }))}
+            />
+          </div>
           <Input
             label="Title"
             required
@@ -202,16 +259,11 @@ export function NotificationsPage() {
             value={message}
             onChange={(e) => setMessage(e.target.value)}
           />
-          <Input
-            label="Recipient User ID (optional)"
-            value={userId}
-            onChange={(e) => setUserId(e.target.value)}
-          />
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" isLoading={createMutation.isPending}>
+            <Button type="submit" disabled={!recipient} isLoading={createMutation.isPending}>
               Send
             </Button>
           </div>

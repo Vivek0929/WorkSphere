@@ -15,6 +15,17 @@ import { Badge } from '@/components/ui/Badge'
 import type { ImportResult } from '@/types/models'
 import { normalizeApiError } from '@/utils/apiError'
 
+const CSV_HEADER_HINTS: Record<ImportTarget, string> = {
+  employees:
+    'firstName, lastName, email, role, department, designation, phone, employeeId, status, date_of_joining, gender, password',
+  departments:
+    'name, code, description, manager_email, status, location, budget, parent_department',
+  projects:
+    'name, code, manager_email, department, status, priority, start_date, end_date, budget, member_emails, tags',
+  tasks:
+    'project_code, title, description, assignee_email, status, priority, start_date, due_date, estimated_hours, logged_hours, tags',
+}
+
 export function ImportExportPage() {
   const toast = useToast()
   const [target, setTarget] = useState<ImportTarget>('employees')
@@ -39,7 +50,10 @@ export function ImportExportPage() {
     },
     onSuccess: (res) => {
       setResult(res)
-      toast.success('CSV import completed', res.message || 'Import summary ready.')
+      toast.success(
+        'CSV import completed',
+        `Created: ${res.created ?? 0}, Skipped: ${res.skipped ?? 0}, Failed: ${res.failed ?? 0}`,
+      )
       setProgress(0)
     },
     onError: (err) => {
@@ -73,7 +87,7 @@ export function ImportExportPage() {
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <PermissionGuard permission={PERMISSIONS.IMPORT_EXECUTE}>
+        <PermissionGuard permission={PERMISSIONS.IMPORT_DATA}>
           <Card>
             <CardHeader>
               <CardTitle>CSV Import Center</CardTitle>
@@ -97,6 +111,11 @@ export function ImportExportPage() {
                 ]}
               />
 
+              <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+                <p className="font-semibold text-slate-700">Expected CSV columns:</p>
+                <p className="mt-1 font-mono text-[11px]">{CSV_HEADER_HINTS[target]}</p>
+              </div>
+
               <FileUploader
                 accept=".csv,text/csv"
                 file={file}
@@ -106,7 +125,7 @@ export function ImportExportPage() {
                 }}
                 progress={progress}
                 label="Drop your CSV file here or browse"
-                hint="Accepted format: .csv (UTF-8)"
+                hint="Accepted format: .csv (max 20 MB, UTF-8)"
               />
 
               <Button
@@ -122,40 +141,25 @@ export function ImportExportPage() {
               {result && (
                 <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="success">
-                      Imported: {result.imported ?? result.created ?? 0}
+                    <Badge>Total Rows: {result.totalRows ?? 0}</Badge>
+                    <Badge variant="success">Created: {result.created ?? 0}</Badge>
+                    <Badge variant="warning">Skipped: {result.skipped ?? 0}</Badge>
+                    <Badge variant={(result.failed ?? 0) > 0 ? 'danger' : 'default'}>
+                      Failed: {result.failed ?? 0}
                     </Badge>
-                    {typeof result.failed === 'number' && (
-                      <Badge variant={result.failed > 0 ? 'danger' : 'default'}>
-                        Failed: {result.failed}
-                      </Badge>
-                    )}
-                    {result.duplicates && (
-                      <Badge variant="warning">Duplicates: {result.duplicates.length}</Badge>
-                    )}
                   </div>
 
                   {result.errors && result.errors.length > 0 && (
                     <div className="space-y-1">
-                      <p className="text-xs font-semibold text-red-700">Validation Errors</p>
+                      <p className="text-xs font-semibold text-red-700">Row Errors</p>
                       <ul className="max-h-40 space-y-1 overflow-y-auto text-xs text-red-600">
                         {result.errors.map((e, i) => (
                           <li key={i}>
                             {e.row ? `Row ${e.row}: ` : ''}
-                            {e.field ? `[${e.field}] ` : ''}
                             {e.message}
                           </li>
                         ))}
                       </ul>
-                    </div>
-                  )}
-
-                  {result.duplicates && result.duplicates.length > 0 && (
-                    <div className="space-y-1">
-                      <p className="text-xs font-semibold text-amber-700">Duplicate Records</p>
-                      <pre className="max-h-32 overflow-auto rounded bg-white p-2 text-[11px] text-slate-700">
-                        {JSON.stringify(result.duplicates, null, 2)}
-                      </pre>
                     </div>
                   )}
                 </div>
@@ -164,7 +168,7 @@ export function ImportExportPage() {
           </Card>
         </PermissionGuard>
 
-        <PermissionGuard permission={PERMISSIONS.EXPORT_EXECUTE}>
+        <PermissionGuard permission={PERMISSIONS.EXPORT_DATA}>
           <Card className="h-fit">
             <CardHeader>
               <CardTitle>CSV Export Center</CardTitle>

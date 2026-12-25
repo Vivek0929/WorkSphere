@@ -3,6 +3,25 @@ import type { ListQueryParams, PaginatedResult } from '@/types/common'
 import type { ActivityLog, Task, TaskComment } from '@/types/models'
 import { cleanParams, unwrapData, unwrapPaginated } from '@/utils/apiResponse'
 
+export interface CreateTaskPayload {
+  project: string
+  title: string
+  description?: string
+  assignee?: string | null
+  department?: string | null
+  status?: string
+  priority?: string
+  startDate?: string | null
+  dueDate?: string | null
+  estimatedHours?: number
+  loggedHours?: number
+  tags?: string[]
+  parentTask?: string | null
+  position?: number
+}
+
+export type UpdateTaskPayload = Partial<Omit<CreateTaskPayload, 'project'>>
+
 export const taskService = {
   async getTasks(params?: ListQueryParams): Promise<PaginatedResult<Task>> {
     const res = await api.get('/tasks', { params: cleanParams(params) })
@@ -14,12 +33,12 @@ export const taskService = {
     return unwrapData<Task>(res.data)
   },
 
-  async createTask(data: Partial<Task>): Promise<Task> {
+  async createTask(data: CreateTaskPayload): Promise<Task> {
     const res = await api.post('/tasks', data)
     return unwrapData<Task>(res.data)
   },
 
-  async updateTask(id: string, data: Partial<Task>): Promise<Task> {
+  async updateTask(id: string, data: UpdateTaskPayload): Promise<Task> {
     const res = await api.patch(`/tasks/${id}`, data)
     return unwrapData<Task>(res.data)
   },
@@ -33,7 +52,7 @@ export const taskService = {
     return unwrapData<Task>(res.data)
   },
 
-  async assignTask(id: string, data: { assigneeId: string | null }): Promise<Task> {
+  async assignTask(id: string, data: { assignee: string | null }): Promise<Task> {
     const res = await api.patch(`/tasks/${id}/assign`, data)
     return unwrapData<Task>(res.data)
   },

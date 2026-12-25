@@ -9,7 +9,12 @@ import { projectService } from '@/services/project.service'
 import { departmentService } from '@/services/department.service'
 import { userService } from '@/services/user.service'
 import { projectSchema } from '@/schemas/domain.schema'
-import { PROJECT_STATUSES, TASK_PRIORITIES } from '@/constants/roles'
+import {
+  PRIORITY_LABELS,
+  PROJECT_STATUSES,
+  PROJECT_STATUS_LABELS,
+  TASK_PRIORITIES,
+} from '@/constants/roles'
 import { PERMISSIONS } from '@/constants/permissions'
 import { useToast } from '@/context/ToastContext'
 import { useDebounce } from '@/hooks/useDebounce'
@@ -74,16 +79,28 @@ export function ProjectsListPage() {
     formState: { errors },
   } = useForm<ProjectValues>({
     resolver: zodResolver(projectSchema),
-    defaultValues: { status: 'Planning', priority: 'Medium', progress: 0 },
+    defaultValues: { status: 'planning', priority: 'medium' },
   })
 
   const createMutation = useMutation({
-    mutationFn: (values: ProjectValues) => projectService.createProject(values),
+    mutationFn: (values: ProjectValues) =>
+      projectService.createProject({
+        name: values.name,
+        code: values.code,
+        description: values.description || undefined,
+        status: values.status,
+        priority: values.priority,
+        department: values.department || undefined,
+        manager: values.manager || undefined,
+        startDate: values.startDate || undefined,
+        endDate: values.endDate || undefined,
+        budget: typeof values.budget === 'number' && !Number.isNaN(values.budget) ? values.budget : undefined,
+      }),
     onSuccess: (created) => {
       toast.success('Project created', created.name)
       queryClient.invalidateQueries({ queryKey: ['projects'] })
       setCreateOpen(false)
-      reset()
+      reset({ status: 'planning', priority: 'medium' })
     },
     onError: (err) => toast.error('Creation failed', normalizeApiError(err).message),
   })
@@ -116,7 +133,8 @@ export function ProjectsListPage() {
               {project.name}
             </Link>
             <p className="text-xs text-slate-500">
-              {project.manager?.name ? `Lead: ${project.manager.name}` : project.code || 'Project'}
+              {project.code ? `${project.code} · ` : ''}
+              {project.manager?.name ? `Lead: ${project.manager.name}` : 'Project'}
             </p>
           </div>
         </div>
@@ -162,7 +180,7 @@ export function ProjectsListPage() {
       className: 'text-right',
       render: (project) => (
         <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
-          <PermissionGuard permission={PERMISSIONS.PROJECTS_DELETE}>
+          <PermissionGuard permission={PERMISSIONS.PROJECT_DELETE}>
             <Button
               size="sm"
               variant="ghost"
@@ -184,7 +202,7 @@ export function ProjectsListPage() {
         description="Track active initiatives, milestones, team members, and project delivery."
         breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Projects' }]}
         actions={
-          <PermissionGuard permission={PERMISSIONS.PROJECTS_CREATE}>
+          <PermissionGuard permission={PERMISSIONS.PROJECT_CREATE}>
             <Button onClick={() => setCreateOpen(true)}>
               <Plus className="h-4 w-4" />
               New Project
@@ -210,7 +228,10 @@ export function ProjectsListPage() {
               setStatus(v)
               setPage(1)
             }}
-            options={PROJECT_STATUSES.map((s) => ({ label: s, value: s }))}
+            options={PROJECT_STATUSES.map((s) => ({
+              label: PROJECT_STATUS_LABELS[s],
+              value: s,
+            }))}
           />
           <FilterDropdown
             label="Priority"
@@ -219,7 +240,10 @@ export function ProjectsListPage() {
               setPriority(v)
               setPage(1)
             }}
-            options={TASK_PRIORITIES.map((p) => ({ label: p, value: p }))}
+            options={TASK_PRIORITIES.map((p) => ({
+              label: PRIORITY_LABELS[p],
+              value: p,
+            }))}
           />
         </div>
       </div>
@@ -245,7 +269,7 @@ export function ProjectsListPage() {
               <StatusBadge status={p.status} />
             </div>
             <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>{p.priority || 'Medium'} priority</span>
+              <span>{p.priority ? PRIORITY_LABELS[p.priority as keyof typeof PRIORITY_LABELS] || p.priority : 'Medium'} priority</span>
               <span>{p.progress ?? 0}% complete</span>
             </div>
           </div>
@@ -256,48 +280,59 @@ export function ProjectsListPage() {
         <form onSubmit={handleSubmit((v) => createMutation.mutate(v))} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input label="Project Name" error={errors.name?.message} {...register('name')} />
-            <Input label="Project Code" placeholder="PRJ-101" {...register('code')} />
+            <Input label="Project Code" placeholder="PRJ-101" error={errors.code?.message} {...register('code')} />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               label="Status"
-              options={PROJECT_STATUSES.map((s) => ({ label: s, value: s }))}
+              options={PROJECT_STATUSES.map((s) => ({
+                label: PROJECT_STATUS_LABELS[s],
+                value: s,
+              }))}
               {...register('status')}
             />
             <Select
               label="Priority"
-              options={TASK_PRIORITIES.map((p) => ({ label: p, value: p }))}
+              options={TASK_PRIORITIES.map((p) => ({
+                label: PRIORITY_LABELS[p],
+                value: p,
+              }))}
               {...register('priority')}
             />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               label="Department"
-              placeholder="Select department"
+              placeholder="Select department (optional)"
               options={(departmentsQuery.data?.items ?? []).map((d) => ({
                 label: d.name,
                 value: d.id,
               }))}
-              {...register('departmentId')}
+              {...register('department')}
             />
             <Select
               label="Project Manager"
-              placeholder="Select manager"
+              placeholder="Default to me"
               options={(usersQuery.data?.items ?? []).map((u) => ({
                 label: u.name,
                 value: u.id,
               }))}
-              {...register('managerId')}
+              {...register('manager')}
             />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Input label="Start Date" type="date" {...register('startDate')} />
             <Input label="End Date" type="date" {...register('endDate')} />
-            <Input label="Progress (%)" type="number" min={0} max={100} {...register('progress', { valueAsNumber: true })} />
+            <Input
+              label="Budget"
+              type="number"
+              min={0}
+              {...register('budget', { setValueAs: (v) => (v === '' ? undefined : Number(v)) })}
+            />
           </div>
           <Textarea label="Description" {...register('description')} />
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" isLoading={createMutation.isPending}>

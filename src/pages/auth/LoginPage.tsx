@@ -20,6 +20,7 @@ export function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const [showPassword, setShowPassword] = useState(false)
+  const [showOrgSlug, setShowOrgSlug] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
 
   const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || '/dashboard'
@@ -36,11 +37,18 @@ export function LoginPage() {
   const onSubmit = async (values: LoginFormValues) => {
     setServerError(null)
     try {
-      const user = await login(values)
+      const user = await login({
+        email: values.email,
+        password: values.password,
+        organizationSlug: values.organizationSlug || undefined,
+      })
       toast.success('Welcome back', `Signed in as ${user.name}`)
       navigate(from, { replace: true })
     } catch (err) {
       const apiErr = normalizeApiError(err)
+      if (apiErr.message.toLowerCase().includes('multiple organizations')) {
+        setShowOrgSlug(true)
+      }
       setServerError(apiErr.message)
     }
   }
@@ -61,6 +69,8 @@ export function LoginPage() {
           label="Work Email"
           type="email"
           autoComplete="email"
+          autoCapitalize="none"
+          spellCheck={false}
           placeholder="you@company.com"
           error={errors.email?.message}
           {...register('email')}
@@ -79,6 +89,7 @@ export function LoginPage() {
           <button
             type="button"
             onClick={() => setShowPassword((prev) => !prev)}
+            aria-pressed={showPassword}
             aria-label={showPassword ? 'Hide password' : 'Show password'}
             className="absolute top-[30px] right-2.5 rounded p-1 text-slate-400 hover:text-slate-600"
           >
@@ -86,9 +97,29 @@ export function LoginPage() {
           </button>
         </div>
 
+        {showOrgSlug ? (
+          <Input
+            label="Organization Slug"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="e.g. acme-corp"
+            hint="Required if your email belongs to multiple organizations."
+            error={errors.organizationSlug?.message}
+            {...register('organizationSlug')}
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setShowOrgSlug(true)}
+            className="text-xs text-slate-500 hover:text-indigo-600"
+          >
+            Sign in to a specific organization slug
+          </button>
+        )}
+
         <div className="flex items-center justify-between text-xs">
-          <Link to="/resend-verification" className="text-slate-500 hover:text-indigo-600">
-            Resend verification email
+          <Link to="/verify-email" className="text-slate-500 hover:text-indigo-600">
+            Verify email token
           </Link>
           <Link to="/forgot-password" className="font-medium text-indigo-600 hover:text-indigo-700">
             Forgot password?

@@ -4,15 +4,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Edit3, Settings } from 'lucide-react'
+import { Edit3, FolderKanban, Network, Settings, Users } from 'lucide-react'
 import { organizationService } from '@/services/organization.service'
 import { organizationSchema } from '@/schemas/domain.schema'
 import { PERMISSIONS } from '@/constants/permissions'
 import { useToast } from '@/context/ToastContext'
 import { PageHeader } from '@/components/common/PageHeader'
+import { StatCard } from '@/components/common/StatCard'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
-import { Input, Select, Textarea } from '@/components/ui/Input'
+import { Input, Select } from '@/components/ui/Input'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { FormDialog } from '@/components/common/ConfirmDialog'
 import { PermissionGuard } from '@/components/guards/PermissionGuard'
@@ -54,14 +55,20 @@ export function OrganizationDetailsPage() {
         website: org.website || '',
         industry: org.industry || '',
         address: org.address || '',
-        description: org.description || '',
+        city: org.city || '',
+        country: org.country || '',
         status: (org.status as 'active' | 'inactive' | 'suspended') || 'active',
       })
     }
   }, [org, reset])
 
   const updateMutation = useMutation({
-    mutationFn: (values: OrgFormValues) => organizationService.updateOrganization(id, values),
+    mutationFn: (values: OrgFormValues) =>
+      organizationService.updateOrganization(id, {
+        ...values,
+        slug: values.slug || undefined,
+        email: values.email || undefined,
+      }),
     onSuccess: () => {
       toast.success('Organization updated')
       queryClient.invalidateQueries({ queryKey: ['organizations'] })
@@ -77,7 +84,7 @@ export function OrganizationDetailsPage() {
     <div className="space-y-6">
       <PageHeader
         title={org.name}
-        description={org.description || 'Organization profile and governance details'}
+        description={org.industry || 'Organization profile and governance details'}
         breadcrumbs={[
           { label: 'Dashboard', to: '/dashboard' },
           { label: 'Organizations', to: '/organizations' },
@@ -88,13 +95,15 @@ export function OrganizationDetailsPage() {
             <Button variant="outline" onClick={() => navigate('/organizations')}>
               Back
             </Button>
-            <Link to={`/organizations/${org.id}/settings`}>
-              <Button variant="outline">
-                <Settings className="h-4 w-4" />
-                Settings
-              </Button>
-            </Link>
-            <PermissionGuard permission={PERMISSIONS.ORGANIZATIONS_UPDATE}>
+            <PermissionGuard permission={PERMISSIONS.ORGANIZATION_SETTINGS}>
+              <Link to={`/organizations/${org.id}/settings`}>
+                <Button variant="outline">
+                  <Settings className="h-4 w-4" />
+                  Settings
+                </Button>
+              </Link>
+            </PermissionGuard>
+            <PermissionGuard permission={PERMISSIONS.ORGANIZATION_UPDATE}>
               <Button onClick={() => setEditOpen(true)}>
                 <Edit3 className="h-4 w-4" />
                 Edit
@@ -103,6 +112,14 @@ export function OrganizationDetailsPage() {
           </div>
         }
       />
+
+      {org.stats && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <StatCard title="Employees" value={org.stats.users ?? 0} icon={<Users className="h-5 w-5" />} />
+          <StatCard title="Departments" value={org.stats.departments ?? 0} icon={<Network className="h-5 w-5" />} />
+          <StatCard title="Projects" value={org.stats.projects ?? 0} icon={<FolderKanban className="h-5 w-5" />} />
+        </div>
+      )}
 
       <Card>
         <CardHeader className="flex-row items-center justify-between">
@@ -135,15 +152,20 @@ export function OrganizationDetailsPage() {
             <p className="font-medium text-slate-900">{formatDateTime(org.createdAt)}</p>
           </div>
           <div className="sm:col-span-2 lg:col-span-3">
-            <p className="text-xs text-slate-500">Address</p>
-            <p className="font-medium text-slate-900">{org.address || '—'}</p>
+            <p className="text-xs text-slate-500">Location</p>
+            <p className="font-medium text-slate-900">
+              {[org.address, org.city, org.country].filter(Boolean).join(', ') || '—'}
+            </p>
           </div>
         </CardContent>
       </Card>
 
       <FormDialog open={editOpen} onClose={() => setEditOpen(false)} title="Edit Organization">
         <form onSubmit={handleSubmit((v) => updateMutation.mutate(v))} className="space-y-4">
-          <Input label="Name" error={errors.name?.message} {...register('name')} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input label="Name" error={errors.name?.message} {...register('name')} />
+            <Input label="Slug" error={errors.slug?.message} {...register('slug')} />
+          </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input label="Email" error={errors.email?.message} {...register('email')} />
             <Input label="Phone" {...register('phone')} />
@@ -161,10 +183,13 @@ export function OrganizationDetailsPage() {
             />
           </div>
           <Input label="Website" error={errors.website?.message} {...register('website')} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input label="City" {...register('city')} />
+            <Input label="Country" {...register('country')} />
+          </div>
           <Input label="Address" {...register('address')} />
-          <Textarea label="Description" {...register('description')} />
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setEditOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" isLoading={updateMutation.isPending}>

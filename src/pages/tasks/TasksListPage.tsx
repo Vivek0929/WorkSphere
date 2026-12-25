@@ -9,7 +9,12 @@ import { taskService } from '@/services/task.service'
 import { projectService } from '@/services/project.service'
 import { userService } from '@/services/user.service'
 import { taskSchema } from '@/schemas/domain.schema'
-import { TASK_PRIORITIES, TASK_STATUSES } from '@/constants/roles'
+import {
+  PRIORITY_LABELS,
+  TASK_PRIORITIES,
+  TASK_STATUSES,
+  TASK_STATUS_LABELS,
+} from '@/constants/roles'
 import { PERMISSIONS } from '@/constants/permissions'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
@@ -45,7 +50,9 @@ export function TasksListPage() {
   const [search, setSearch] = useState(searchParams.get('search') || '')
   const [status, setStatus] = useState('')
   const [priority, setPriority] = useState('')
-  const [projectFilter, setProjectFilter] = useState(searchParams.get('projectId') || '')
+  const [projectFilter, setProjectFilter] = useState(
+    searchParams.get('project') || searchParams.get('projectId') || '',
+  )
   const debouncedSearch = useDebounce(search)
 
   const [createOpen, setCreateOpen] = useState(false)
@@ -63,7 +70,7 @@ export function TasksListPage() {
         search: debouncedSearch,
         status,
         priority,
-        projectId: projectFilter,
+        project: projectFilter,
       },
     ],
     queryFn: () => {
@@ -74,6 +81,7 @@ export function TasksListPage() {
           search: debouncedSearch,
           status,
           priority,
+          project: projectFilter,
         })
       }
       return taskService.getTasks({
@@ -82,7 +90,7 @@ export function TasksListPage() {
         search: debouncedSearch,
         status,
         priority,
-        projectId: projectFilter,
+        project: projectFilter,
       })
     },
   })
@@ -103,23 +111,42 @@ export function TasksListPage() {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<TaskValues>({
     resolver: zodResolver(taskSchema),
     defaultValues: {
-      status: 'To Do',
-      priority: 'Medium',
-      projectId: projectFilter,
+      status: 'todo',
+      priority: 'medium',
+      project: projectFilter,
     },
   })
 
   const createMutation = useMutation({
-    mutationFn: (values: TaskValues) => taskService.createTask(values),
+    mutationFn: (values: TaskValues) => {
+      if (!values.project) {
+        setError('project', { message: 'Project is required' })
+        throw new Error('Select a project for this task')
+      }
+      return taskService.createTask({
+        project: values.project,
+        title: values.title,
+        description: values.description || undefined,
+        assignee: values.assignee || undefined,
+        status: values.status,
+        priority: values.priority,
+        dueDate: values.dueDate || undefined,
+        estimatedHours:
+          typeof values.estimatedHours === 'number' && !Number.isNaN(values.estimatedHours)
+            ? values.estimatedHours
+            : undefined,
+      })
+    },
     onSuccess: (created) => {
       toast.success('Task created', created.title)
       queryClient.invalidateQueries({ queryKey: ['tasks'] })
       setCreateOpen(false)
-      reset()
+      reset({ status: 'todo', priority: 'medium', project: projectFilter })
     },
     onError: (err) => toast.error('Creation failed', normalizeApiError(err).message),
   })
@@ -144,7 +171,7 @@ export function TasksListPage() {
     onError: (err) => toast.error('Delete failed', normalizeApiError(err).message),
   })
 
-  const canUpdateStatus = hasPermission(PERMISSIONS.TASKS_UPDATE)
+  const canUpdateStatus = hasPermission(PERMISSIONS.TASK_UPDATE)
 
   const columns: ColumnDef<Task>[] = [
     {
@@ -159,7 +186,7 @@ export function TasksListPage() {
           >
             {task.title}
           </Link>
-          {task.project?.name && (
+          {typeof task.project === 'object' && task.project?.name && (
             <p className="text-xs text-slate-500">{task.project.name}</p>
           )}
         </div>
@@ -193,7 +220,7 @@ export function TasksListPage() {
           >
             {TASK_STATUSES.map((s) => (
               <option key={s} value={s}>
-                {s}
+                {TASK_STATUS_LABELS[s]}
               </option>
             ))}
           </select>
@@ -214,7 +241,7 @@ export function TasksListPage() {
       className: 'text-right',
       render: (task) => (
         <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
-          <PermissionGuard permission={PERMISSIONS.TASKS_DELETE}>
+          <PermissionGuard permission={PERMISSIONS.TASK_DELETE}>
             <Button
               size="sm"
               variant="ghost"
@@ -283,7 +310,7 @@ export function TasksListPage() {
               </button>
             </div>
 
-            <PermissionGuard permission={PERMISSIONS.TASKS_CREATE}>
+            <PermissionGuard permission={PERMISSIONS.TASK_CREATE}>
               <Button onClick={() => setCreateOpen(true)}>
                 <Plus className="h-4 w-4" />
                 New Task
@@ -322,7 +349,10 @@ export function TasksListPage() {
               setStatus(v)
               setPage(1)
             }}
-            options={TASK_STATUSES.map((s) => ({ label: s, value: s }))}
+            options={TASK_STATUSES.map((s) => ({
+              label: TASK_STATUS_LABELS[s],
+              value: s,
+            }))}
           />
           <FilterDropdown
             label="Priority"
@@ -331,7 +361,10 @@ export function TasksListPage() {
               setPriority(v)
               setPage(1)
             }}
-            options={TASK_PRIORITIES.map((p) => ({ label: p, value: p }))}
+            options={TASK_PRIORITIES.map((p) => ({
+              label: PRIORITY_LABELS[p],
+              value: p,
+            }))}
           />
         </div>
       </div>
@@ -388,7 +421,7 @@ export function TasksListPage() {
               >
                 <div className="mb-3 flex items-center justify-between px-1">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                    {columnStatus}
+                    {TASK_STATUS_LABELS[columnStatus]}
                   </h3>
                   <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-600">
                     {colTasks.length}
@@ -413,7 +446,7 @@ export function TasksListPage() {
                           </Link>
                           <PriorityBadge priority={task.priority} />
                         </div>
-                        {task.project?.name && (
+                        {typeof task.project === 'object' && task.project?.name && (
                           <p className="text-xs text-slate-500">{task.project.name}</p>
                         )}
                         <div className="flex items-center justify-between text-[11px] text-slate-500">
@@ -440,11 +473,12 @@ export function TasksListPage() {
             <Select
               label="Project"
               placeholder="Select project"
+              error={errors.project?.message}
               options={(projectsQuery.data?.items ?? []).map((p) => ({
                 label: p.name,
                 value: p.id,
               }))}
-              {...register('projectId')}
+              {...register('project')}
             />
             <Select
               label="Assignee"
@@ -453,25 +487,31 @@ export function TasksListPage() {
                 label: u.name,
                 value: u.id,
               }))}
-              {...register('assigneeId')}
+              {...register('assignee')}
             />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Select
               label="Status"
-              options={TASK_STATUSES.map((s) => ({ label: s, value: s }))}
+              options={TASK_STATUSES.map((s) => ({
+                label: TASK_STATUS_LABELS[s],
+                value: s,
+              }))}
               {...register('status')}
             />
             <Select
               label="Priority"
-              options={TASK_PRIORITIES.map((p) => ({ label: p, value: p }))}
+              options={TASK_PRIORITIES.map((p) => ({
+                label: PRIORITY_LABELS[p],
+                value: p,
+              }))}
               {...register('priority')}
             />
             <Input label="Due Date" type="date" {...register('dueDate')} />
           </div>
           <Textarea label="Description" {...register('description')} />
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" isLoading={createMutation.isPending}>

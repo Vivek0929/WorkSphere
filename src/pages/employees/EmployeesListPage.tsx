@@ -7,8 +7,8 @@ import { z } from 'zod'
 import { Plus, Shield, Trash2, UserCheck, UserX } from 'lucide-react'
 import { userService } from '@/services/user.service'
 import { departmentService } from '@/services/department.service'
-import { employeeSchema } from '@/schemas/domain.schema'
-import { ALL_ROLES, ROLES } from '@/constants/roles'
+import { employeeCreateSchema } from '@/schemas/domain.schema'
+import { ALL_ROLES, ROLES, getRoleLabel } from '@/constants/roles'
 import { PERMISSIONS } from '@/constants/permissions'
 import { useToast } from '@/context/ToastContext'
 import { useDebounce } from '@/hooks/useDebounce'
@@ -26,7 +26,7 @@ import { Input, Select } from '@/components/ui/Input'
 import type { User } from '@/types/models'
 import { normalizeApiError } from '@/utils/apiError'
 
-type EmployeeValues = z.infer<typeof employeeSchema>
+type EmployeeValues = z.infer<typeof employeeCreateSchema>
 
 export function EmployeesListPage() {
   const navigate = useNavigate()
@@ -75,17 +75,29 @@ export function EmployeesListPage() {
     reset,
     formState: { errors },
   } = useForm<EmployeeValues>({
-    resolver: zodResolver(employeeSchema),
+    resolver: zodResolver(employeeCreateSchema),
     defaultValues: { role: ROLES.EMPLOYEE, status: 'active' },
   })
 
   const createMutation = useMutation({
-    mutationFn: (values: EmployeeValues) => userService.createUser(values),
+    mutationFn: (values: EmployeeValues) =>
+      userService.createUser({
+        firstName: values.firstName,
+        lastName: values.lastName,
+        email: values.email,
+        password: values.password,
+        role: values.role,
+        department: values.department || undefined,
+        designation: values.designation || undefined,
+        employeeId: values.employeeId || undefined,
+        phone: values.phone || undefined,
+        status: values.status,
+      }),
     onSuccess: (created) => {
       toast.success('Employee added', `${created.name} has been added to the directory.`)
       queryClient.invalidateQueries({ queryKey: ['users'] })
       setCreateOpen(false)
-      reset()
+      reset({ role: ROLES.EMPLOYEE, status: 'active' })
     },
     onError: (err) => toast.error('Creation failed', normalizeApiError(err).message),
   })
@@ -145,7 +157,7 @@ export function EmployeesListPage() {
     {
       key: 'role',
       header: 'Role',
-      render: (emp) => <Badge variant="primary">{emp.role}</Badge>,
+      render: (emp) => <Badge variant="primary">{getRoleLabel(emp.role)}</Badge>,
     },
     {
       key: 'department',
@@ -171,7 +183,7 @@ export function EmployeesListPage() {
         const isActive = (emp.status || (emp.isActive === false ? 'inactive' : 'active')) === 'active'
         return (
           <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-            <PermissionGuard permission={PERMISSIONS.USERS_ROLE_UPDATE}>
+            <PermissionGuard permission={PERMISSIONS.USER_ASSIGN_ROLE}>
               <Button
                 size="sm"
                 variant="ghost"
@@ -184,7 +196,7 @@ export function EmployeesListPage() {
                 <Shield className="h-4 w-4 text-indigo-600" />
               </Button>
             </PermissionGuard>
-            <PermissionGuard permission={PERMISSIONS.USERS_STATUS_UPDATE}>
+            <PermissionGuard permission={PERMISSIONS.USER_UPDATE}>
               <Button
                 size="sm"
                 variant="ghost"
@@ -203,7 +215,7 @@ export function EmployeesListPage() {
                 )}
               </Button>
             </PermissionGuard>
-            <PermissionGuard permission={PERMISSIONS.USERS_DELETE}>
+            <PermissionGuard permission={PERMISSIONS.USER_DELETE}>
               <Button
                 size="sm"
                 variant="ghost"
@@ -226,7 +238,7 @@ export function EmployeesListPage() {
         description="Manage employee directory, roles, departments, and account status."
         breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Employees' }]}
         actions={
-          <PermissionGuard permission={PERMISSIONS.USERS_CREATE}>
+          <PermissionGuard permission={PERMISSIONS.USER_CREATE}>
             <Button onClick={() => setCreateOpen(true)}>
               <Plus className="h-4 w-4" />
               Add Employee
@@ -242,7 +254,7 @@ export function EmployeesListPage() {
             setSearch(v)
             setPage(1)
           }}
-          placeholder="Search name or email..."
+          placeholder="Search name, email, employee ID..."
         />
         <div className="flex flex-wrap items-center gap-3">
           <FilterDropdown
@@ -252,7 +264,7 @@ export function EmployeesListPage() {
               setRoleFilter(v)
               setPage(1)
             }}
-            options={ALL_ROLES.map((r) => ({ label: r, value: r }))}
+            options={ALL_ROLES.map((r) => ({ label: getRoleLabel(r), value: r }))}
           />
           <FilterDropdown
             label="Status"
@@ -290,7 +302,7 @@ export function EmployeesListPage() {
               <UserAvatar name={emp.name} src={emp.avatar} size="sm" />
               <div className="min-w-0">
                 <p className="truncate font-semibold text-slate-900">{emp.name}</p>
-                <p className="truncate text-xs text-slate-500">{emp.role}</p>
+                <p className="truncate text-xs text-slate-500">{getRoleLabel(emp.role)}</p>
               </div>
             </div>
             <StatusBadge status={emp.status ?? 'active'} />
@@ -305,19 +317,22 @@ export function EmployeesListPage() {
         description="Create a new user account and assign role and department."
       >
         <form onSubmit={handleSubmit((v) => createMutation.mutate(v))} className="space-y-4">
-          <Input label="Full Name" error={errors.name?.message} {...register('name')} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input label="First Name" error={errors.firstName?.message} {...register('firstName')} />
+            <Input label="Last Name" error={errors.lastName?.message} {...register('lastName')} />
+          </div>
           <Input label="Email Address" type="email" error={errors.email?.message} {...register('email')} />
           <Input
             label="Initial Password"
             type="password"
-            placeholder="Minimum 8 characters"
+            placeholder="Min 8 chars with letter & number"
             error={errors.password?.message}
             {...register('password')}
           />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               label="Role"
-              options={ALL_ROLES.map((r) => ({ label: r, value: r }))}
+              options={ALL_ROLES.map((r) => ({ label: getRoleLabel(r), value: r }))}
               error={errors.role?.message}
               {...register('role')}
             />
@@ -328,15 +343,16 @@ export function EmployeesListPage() {
                 label: d.name,
                 value: d.id,
               }))}
-              {...register('departmentId')}
+              {...register('department')}
             />
           </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input label="Job Title" {...register('jobTitle')} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Input label="Employee ID" placeholder="EMP-001" {...register('employeeId')} />
+            <Input label="Designation" placeholder="Software Engineer" {...register('designation')} />
             <Input label="Phone" {...register('phone')} />
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" isLoading={createMutation.isPending}>
@@ -358,10 +374,10 @@ export function EmployeesListPage() {
             label="Select Role"
             value={selectedRole}
             onChange={(e) => setSelectedRole(e.target.value)}
-            options={ALL_ROLES.map((r) => ({ label: r, value: r }))}
+            options={ALL_ROLES.map((r) => ({ label: getRoleLabel(r), value: r }))}
           />
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setRoleModalUser(null)}>
+            <Button type="button" variant="outline" onClick={() => setRoleModalUser(null)}>
               Cancel
             </Button>
             <Button

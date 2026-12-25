@@ -7,11 +7,16 @@ import { Plus, Trash2 } from 'lucide-react'
 import { z } from 'zod'
 import { workflowService } from '@/services/workflow.service'
 import { workflowSchema } from '@/schemas/domain.schema'
+import {
+  WORKFLOW_ACTION_TYPES,
+  WORKFLOW_CONDITION_OPERATORS,
+  WORKFLOW_TRIGGER_TYPES,
+} from '@/constants/roles'
 import { useToast } from '@/context/ToastContext'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
-import { Input, Textarea } from '@/components/ui/Input'
+import { Input, Select, Textarea } from '@/components/ui/Input'
 import { ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
 import { normalizeApiError } from '@/utils/apiError'
 
@@ -46,10 +51,10 @@ export function WorkflowEditorPage() {
     defaultValues: {
       name: '',
       description: '',
-      triggerType: '',
+      triggerType: 'task.created',
       triggerConfigJson: '{}',
       conditions: [],
-      actions: [{ type: '', configJson: '{}' }],
+      actions: [{ type: 'log_activity', configJson: '{"description":"Workflow executed"}', stopOnError: false }],
     },
   })
 
@@ -62,16 +67,26 @@ export function WorkflowEditorPage() {
       reset({
         name: wf.name,
         description: wf.description || '',
-        triggerType: wf.trigger?.type || '',
+        triggerType: (wf.trigger?.type as WorkflowFormValues['triggerType']) || 'task.created',
         triggerConfigJson: wf.trigger?.config ? JSON.stringify(wf.trigger.config, null, 2) : '{}',
-        conditions: wf.conditions ?? [],
+        conditions: (wf.trigger?.conditions ?? []).map((c) => ({
+          field: c.field,
+          operator: c.operator as WorkflowFormValues['conditions'][number]['operator'],
+          value:
+            c.value === undefined || c.value === null
+              ? ''
+              : typeof c.value === 'string'
+                ? c.value
+                : JSON.stringify(c.value),
+        })),
         actions:
           wf.actions && wf.actions.length > 0
             ? wf.actions.map((a) => ({
-                type: a.type,
+                type: a.type as WorkflowFormValues['actions'][number]['type'],
                 configJson: a.config ? JSON.stringify(a.config, null, 2) : '{}',
+                stopOnError: Boolean(a.stopOnError),
               }))
-            : [{ type: '', configJson: '{}' }],
+            : [{ type: 'log_activity', configJson: '{}', stopOnError: false }],
       })
     }
   }, [existingQuery.data, reset])
@@ -89,7 +104,9 @@ export function WorkflowEditorPage() {
         try {
           return {
             type: a.type,
-            config: safeParseJson(a.configJson),
+            order: idx,
+            config: safeParseJson(a.configJson) || {},
+            stopOnError: Boolean(a.stopOnError),
           }
         } catch {
           throw new Error(`Action #${idx + 1} config must be valid JSON`)
@@ -101,9 +118,13 @@ export function WorkflowEditorPage() {
         description: values.description || undefined,
         trigger: {
           type: values.triggerType,
-          config: triggerConfig,
+          conditions: values.conditions.map((c) => ({
+            field: c.field,
+            operator: c.operator,
+            value: c.value,
+          })),
+          config: triggerConfig || {},
         },
-        conditions: values.conditions,
         actions,
       }
 
@@ -124,6 +145,8 @@ export function WorkflowEditorPage() {
     return <ErrorState error={existingQuery.error} onRetry={() => existingQuery.refetch()} />
   }
 
+  const isActiveWorkflow = existingQuery.data?.status === 'active'
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -135,6 +158,12 @@ export function WorkflowEditorPage() {
           { label: isEditing ? 'Edit' : 'New' },
         ]}
       />
+
+      {isActiveWorkflow && (
+        <div role="alert" className="max-w-4xl rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          This workflow is currently <strong>active</strong>. Deactivate it on the workflow details page before saving edits.
+        </div>
+      )}
 
       <form
         onSubmit={handleSubmit((v) => saveMutation.mutate(v))}
@@ -154,18 +183,18 @@ export function WorkflowEditorPage() {
           <CardHeader>
             <CardTitle>Trigger Configuration</CardTitle>
             <CardDescription>
-              Specify the exact trigger identifier supported by the WorkSphere backend schema.
+              Select an event trigger supported by the WorkSphere workflow engine.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <Input
+            <Select
               label="Trigger Type"
-              placeholder="e.g. task.created, project.status_changed, manual"
               error={errors.triggerType?.message}
+              options={WORKFLOW_TRIGGER_TYPES.map((t) => ({ label: t, value: t }))}
               {...register('triggerType')}
             />
             <Textarea
-              label="Trigger Config (JSON)"
+              label="Trigger Config (JSON, e.g. {&quot;cron&quot;:&quot;0 9 * * 1&quot;} for scheduled)"
               className="font-mono text-xs"
               {...register('triggerConfigJson')}
             />
@@ -175,14 +204,14 @@ export function WorkflowEditorPage() {
         <Card>
           <CardHeader className="flex-row items-center justify-between">
             <div>
-              <CardTitle>Conditions</CardTitle>
+              <CardTitle>Trigger Conditions</CardTitle>
               <CardDescription>Optional evaluation rules checked before running actions.</CardDescription>
             </div>
             <Button
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => conditionFields.append({ field: '', operator: '', value: '' })}
+              onClick={() => conditionFields.append({ field: '', operator: 'eq', value: '' })}
             >
               <Plus className="h-4 w-4" />
               Add Condition
@@ -195,20 +224,20 @@ export function WorkflowEditorPage() {
               conditionFields.fields.map((field, index) => (
                 <div
                   key={field.id}
-                  className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-[1fr_1fr_1fr_auto]"
+                  className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-[1fr_140px_1fr_auto]"
                 >
                   <Input
-                    placeholder="Field (e.g. priority)"
+                    placeholder="Field (e.g. task.priority)"
                     error={errors.conditions?.[index]?.field?.message}
                     {...register(`conditions.${index}.field`)}
                   />
-                  <Input
-                    placeholder="Operator (e.g. equals)"
+                  <Select
                     error={errors.conditions?.[index]?.operator?.message}
+                    options={WORKFLOW_CONDITION_OPERATORS.map((op) => ({ label: op, value: op }))}
                     {...register(`conditions.${index}.operator`)}
                   />
                   <Input
-                    placeholder="Value"
+                    placeholder="Value (e.g. urgent)"
                     {...register(`conditions.${index}.value`)}
                   />
                   <Button
@@ -228,13 +257,15 @@ export function WorkflowEditorPage() {
           <CardHeader className="flex-row items-center justify-between">
             <div>
               <CardTitle>Actions</CardTitle>
-              <CardDescription>Declarative backend actions executed when conditions pass.</CardDescription>
+              <CardDescription>Whitelisted backend actions executed in order when conditions pass.</CardDescription>
             </div>
             <Button
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => actionFields.append({ type: '', configJson: '{}' })}
+              onClick={() =>
+                actionFields.append({ type: 'log_activity', configJson: '{}', stopOnError: false })
+              }
             >
               <Plus className="h-4 w-4" />
               Add Action
@@ -251,10 +282,10 @@ export function WorkflowEditorPage() {
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex-1">
-                    <Input
+                    <Select
                       label={`Action #${index + 1} Type`}
-                      placeholder="e.g. send_notification, assign_task, update_status"
                       error={errors.actions?.[index]?.type?.message}
+                      options={WORKFLOW_ACTION_TYPES.map((t) => ({ label: t, value: t }))}
                       {...register(`actions.${index}.type`)}
                     />
                   </div>
@@ -274,16 +305,24 @@ export function WorkflowEditorPage() {
                   className="font-mono text-xs"
                   {...register(`actions.${index}.configJson`)}
                 />
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
+                    {...register(`actions.${index}.stopOnError`)}
+                  />
+                  Stop workflow execution if this action fails
+                </label>
               </div>
             ))}
           </CardContent>
         </Card>
 
         <div className="flex justify-end gap-3">
-          <Button variant="outline" onClick={() => navigate('/workflows')}>
+          <Button type="button" variant="outline" onClick={() => navigate('/workflows')}>
             Cancel
           </Button>
-          <Button type="submit" isLoading={saveMutation.isPending}>
+          <Button type="submit" disabled={isActiveWorkflow} isLoading={saveMutation.isPending}>
             {isEditing ? 'Save Workflow' : 'Create Workflow'}
           </Button>
         </div>

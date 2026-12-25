@@ -10,6 +10,7 @@ import { organizationSchema } from '@/schemas/domain.schema'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import { PERMISSIONS } from '@/constants/permissions'
+import { ROLES } from '@/constants/roles'
 import { useDebounce } from '@/hooks/useDebounce'
 import { PageHeader } from '@/components/common/PageHeader'
 import { SearchInput } from '@/components/common/SearchInput'
@@ -19,7 +20,7 @@ import { StatusBadge } from '@/components/common/StatusBadge'
 import { ConfirmDialog, FormDialog } from '@/components/common/ConfirmDialog'
 import { PermissionGuard } from '@/components/guards/PermissionGuard'
 import { Button } from '@/components/ui/Button'
-import { Input, Select, Textarea } from '@/components/ui/Input'
+import { Input, Select } from '@/components/ui/Input'
 import type { Organization } from '@/types/models'
 import { formatDate } from '@/utils/format'
 import { normalizeApiError } from '@/utils/apiError'
@@ -30,7 +31,7 @@ export function OrganizationsListPage() {
   const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
-  const { setOrganizationId, activeOrganizationId } = useAuth()
+  const { user, setOrganizationId, activeOrganizationId } = useAuth()
 
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(10)
@@ -40,6 +41,8 @@ export function OrganizationsListPage() {
 
   const [createOpen, setCreateOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<Organization | null>(null)
+
+  const isSuperAdmin = user?.role === ROLES.SUPER_ADMIN
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['organizations', { page, limit, search: debouncedSearch, status }],
@@ -63,12 +66,17 @@ export function OrganizationsListPage() {
   })
 
   const createMutation = useMutation({
-    mutationFn: (values: OrgFormValues) => organizationService.createOrganization(values),
+    mutationFn: (values: OrgFormValues) =>
+      organizationService.createOrganization({
+        ...values,
+        slug: values.slug || undefined,
+        email: values.email || undefined,
+      }),
     onSuccess: (created) => {
       toast.success('Organization created', `${created.name} is ready.`)
       queryClient.invalidateQueries({ queryKey: ['organizations'] })
       setCreateOpen(false)
-      reset()
+      reset({ status: 'active' })
     },
     onError: (err) => toast.error('Creation failed', normalizeApiError(err).message),
   })
@@ -95,12 +103,15 @@ export function OrganizationsListPage() {
           <div>
             <Link
               to={`/organizations/${org.id}`}
-              className="font-semibold text-slate-900 hover:text-indigo-600"
               onClick={(e) => e.stopPropagation()}
+              className="font-semibold text-slate-900 hover:text-indigo-600"
             >
               {org.name}
             </Link>
-            <p className="text-xs text-slate-500">{org.industry || org.email || 'Enterprise'}</p>
+            <p className="text-xs text-slate-500">
+              {org.slug ? `${org.slug} · ` : ''}
+              {org.industry || org.email || 'Enterprise'}
+            </p>
           </div>
         </div>
       ),
@@ -121,22 +132,31 @@ export function OrganizationsListPage() {
       className: 'text-right',
       render: (org) => (
         <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
-          <Button
-            size="sm"
-            variant={activeOrganizationId === org.id ? 'secondary' : 'outline'}
-            onClick={() => {
-              setOrganizationId(org.id)
-              toast.info('Active organization switched', org.name)
-            }}
-          >
-            {activeOrganizationId === org.id ? 'Active' : 'Switch'}
-          </Button>
-          <Link to={`/organizations/${org.id}/settings`}>
-            <Button size="sm" variant="ghost" aria-label="Organization settings">
-              <Settings className="h-4 w-4" />
+          {isSuperAdmin && (
+            <Button
+              size="sm"
+              variant={activeOrganizationId === org.id ? 'secondary' : 'outline'}
+              onClick={() => {
+                setOrganizationId(activeOrganizationId === org.id ? null : org.id)
+                toast.info(
+                  activeOrganizationId === org.id
+                    ? 'Switched to global scope'
+                    : 'Active organization switched',
+                  activeOrganizationId === org.id ? 'All organizations' : org.name,
+                )
+              }}
+            >
+              {activeOrganizationId === org.id ? 'Active' : 'Switch'}
             </Button>
-          </Link>
-          <PermissionGuard permission={PERMISSIONS.ORGANIZATIONS_DELETE}>
+          )}
+          <PermissionGuard permission={PERMISSIONS.ORGANIZATION_SETTINGS}>
+            <Link to={`/organizations/${org.id}/settings`}>
+              <Button size="sm" variant="ghost" aria-label="Organization settings">
+                <Settings className="h-4 w-4" />
+              </Button>
+            </Link>
+          </PermissionGuard>
+          <PermissionGuard permission={PERMISSIONS.ORGANIZATION_DELETE}>
             <Button
               size="sm"
               variant="ghost"
@@ -158,7 +178,7 @@ export function OrganizationsListPage() {
         description="Manage tenant organizations, status, and workspace settings."
         breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Organizations' }]}
         actions={
-          <PermissionGuard permission={PERMISSIONS.ORGANIZATIONS_CREATE}>
+          <PermissionGuard permission={PERMISSIONS.ORGANIZATION_CREATE}>
             <Button onClick={() => setCreateOpen(true)}>
               <Plus className="h-4 w-4" />
               New Organization
@@ -226,13 +246,16 @@ export function OrganizationsListPage() {
           onSubmit={handleSubmit((values) => createMutation.mutate(values))}
           className="space-y-4"
         >
-          <Input label="Organization Name" error={errors.name?.message} {...register('name')} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input label="Contact Email" error={errors.email?.message} {...register('email')} />
-            <Input label="Industry" error={errors.industry?.message} {...register('industry')} />
+            <Input label="Organization Name" error={errors.name?.message} {...register('name')} />
+            <Input label="Slug (optional)" placeholder="acme-corp" error={errors.slug?.message} {...register('slug')} />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input label="Website" placeholder="https://..." error={errors.website?.message} {...register('website')} />
+            <Input label="Contact Email" error={errors.email?.message} {...register('email')} />
+            <Input label="Phone" error={errors.phone?.message} {...register('phone')} />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input label="Industry" error={errors.industry?.message} {...register('industry')} />
             <Select
               label="Status"
               options={[
@@ -243,9 +266,14 @@ export function OrganizationsListPage() {
               {...register('status')}
             />
           </div>
-          <Textarea label="Description" {...register('description')} />
+          <Input label="Website" placeholder="https://..." error={errors.website?.message} {...register('website')} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input label="City" {...register('city')} />
+            <Input label="Country" {...register('country')} />
+          </div>
+          <Input label="Address" {...register('address')} />
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" isLoading={createMutation.isPending}>

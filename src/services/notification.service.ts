@@ -3,8 +3,19 @@ import type { ListQueryParams, PaginatedResult } from '@/types/common'
 import type { NotificationItem } from '@/types/models'
 import { cleanParams, unwrapData, unwrapPaginated } from '@/utils/apiResponse'
 
+export interface CreateNotificationPayload {
+  recipient: string
+  title: string
+  message: string
+  type?: string
+  priority?: string
+  relatedModel?: string
+  relatedId?: string
+  actionUrl?: string
+}
+
 export const notificationService = {
-  async createNotification(data: Partial<NotificationItem> & { userId?: string }) {
+  async createNotification(data: CreateNotificationPayload): Promise<NotificationItem> {
     const res = await api.post('/notifications', data)
     return unwrapData<NotificationItem>(res.data)
   },
@@ -33,9 +44,9 @@ export const notificationService = {
     return unwrapData<NotificationItem>(res.data)
   },
 
-  async markAllAsRead(): Promise<{ message?: string }> {
+  async markAllAsRead(): Promise<{ modifiedCount?: number }> {
     const res = await api.patch('/notifications/read-all')
-    return unwrapData<{ message?: string }>(res.data)
+    return unwrapData<{ modifiedCount?: number }>(res.data)
   },
 
   async deleteNotification(id: string): Promise<void> {

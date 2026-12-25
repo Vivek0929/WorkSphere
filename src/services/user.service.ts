@@ -3,6 +3,42 @@ import type { ListQueryParams, PaginatedResult } from '@/types/common'
 import type { ActivityLog, Project, Task, User } from '@/types/models'
 import { cleanParams, unwrapData, unwrapPaginated } from '@/utils/apiResponse'
 
+export interface CreateUserPayload {
+  firstName: string
+  lastName: string
+  email: string
+  password: string
+  role?: string
+  department?: string | null
+  manager?: string | null
+  status?: string
+  employeeId?: string
+  designation?: string
+  phone?: string
+  dateOfJoining?: string
+  dateOfBirth?: string
+  gender?: string
+}
+
+export interface UpdateUserPayload {
+  firstName?: string
+  lastName?: string
+  email?: string
+  password?: string
+  role?: string
+  department?: string | null
+  manager?: string | null
+  status?: string
+  employeeId?: string
+  designation?: string
+  phone?: string
+  dateOfJoining?: string
+  dateOfBirth?: string
+  gender?: string
+  address?: string
+  preferences?: User['preferences']
+}
+
 export const userService = {
   async getUsers(params?: ListQueryParams): Promise<PaginatedResult<User>> {
     const res = await api.get('/users', { params: cleanParams(params) })
@@ -14,12 +50,12 @@ export const userService = {
     return unwrapData<User>(res.data)
   },
 
-  async createUser(data: Partial<User> & { password?: string }): Promise<User> {
+  async createUser(data: CreateUserPayload): Promise<User> {
     const res = await api.post('/users', data)
     return unwrapData<User>(res.data)
   },
 
-  async updateUser(id: string, data: Partial<User>): Promise<User> {
+  async updateUser(id: string, data: UpdateUserPayload): Promise<User> {
     const res = await api.patch(`/users/${id}`, data)
     return unwrapData<User>(res.data)
   },
@@ -38,7 +74,7 @@ export const userService = {
     return unwrapData<User>(res.data)
   },
 
-  async updateUserDepartment(id: string, data: { departmentId: string | null }): Promise<User> {
+  async updateUserDepartment(id: string, data: { department: string | null }): Promise<User> {
     const res = await api.patch(`/users/${id}/department`, data)
     return unwrapData<User>(res.data)
   },

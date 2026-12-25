@@ -2,6 +2,15 @@ import { api } from './api'
 import type { ListQueryParams } from '@/types/common'
 import type { ReportResult } from '@/types/models'
 import { cleanParams, unwrapData } from '@/utils/apiResponse'
+import { extractFilenameFromDisposition, triggerBlobDownload } from '@/utils/download'
+
+export type ReportType =
+  | 'employees'
+  | 'departments'
+  | 'projects'
+  | 'tasks'
+  | 'attendance'
+  | 'workflows'
 
 export const reportService = {
   async getEmployeeReports(params?: ListQueryParams): Promise<ReportResult> {
@@ -27,5 +36,16 @@ export const reportService = {
   async getWorkflowReports(params?: ListQueryParams): Promise<ReportResult> {
     const res = await api.get('/reports/workflows', { params: cleanParams(params) })
     return unwrapData<ReportResult>(res.data)
+  },
+  async downloadReportCsv(type: ReportType, params?: ListQueryParams): Promise<void> {
+    const res = await api.get(`/reports/${type}`, {
+      params: cleanParams({ ...params, format: 'csv' }),
+      responseType: 'blob',
+    })
+    const filename = extractFilenameFromDisposition(
+      res.headers['content-disposition'],
+      `${type}-report.csv`,
+    )
+    triggerBlobDownload(res.data as Blob, filename)
   },
 }

@@ -42,12 +42,12 @@ export function ExecutionDetailsPage() {
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-3">
           <div>
-            <p className="text-xs text-slate-500">Started At</p>
-            <p className="font-medium">{formatDateTime(exec.startedAt || exec.createdAt)}</p>
+            <p className="text-xs text-slate-500">Trigger Type</p>
+            <p className="font-mono text-xs font-medium">{exec.triggerType || '—'}</p>
           </div>
           <div>
-            <p className="text-xs text-slate-500">Completed At</p>
-            <p className="font-medium">{formatDateTime(exec.completedAt)}</p>
+            <p className="text-xs text-slate-500">Started At</p>
+            <p className="font-medium">{formatDateTime(exec.startedAt || exec.createdAt)}</p>
           </div>
           <div>
             <p className="text-xs text-slate-500">Duration</p>
@@ -63,52 +63,41 @@ export function ExecutionDetailsPage() {
         </CardContent>
       </Card>
 
-      {exec.logs && exec.logs.length > 0 && (
+      {exec.steps && exec.steps.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Execution Logs</CardTitle>
+            <CardTitle>Action Steps</CardTitle>
           </CardHeader>
-          <CardContent>
-            <ul className="space-y-2 font-mono text-xs">
-              {exec.logs.map((log, idx) => (
-                <li key={idx} className="rounded-lg bg-slate-50 p-2.5 text-slate-700">
-                  <span className="text-slate-400">[{formatDateTime(log.timestamp)}]</span>{' '}
-                  {log.step && <span className="font-semibold text-indigo-600">{log.step}: </span>}
-                  {log.message}
-                </li>
-              ))}
-            </ul>
+          <CardContent className="space-y-3">
+            {exec.steps.map((step, idx) => (
+              <div
+                key={idx}
+                className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div>
+                  <p className="font-mono text-xs font-semibold text-slate-900">
+                    #{step.order + 1} {step.actionType}
+                  </p>
+                  {step.message && <p className="text-xs text-slate-600">{step.message}</p>}
+                </div>
+                <StatusBadge status={step.status} />
+              </div>
+            ))}
           </CardContent>
         </Card>
       )}
 
-      {(exec.input || exec.output) && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {exec.input && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Input Payload</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <pre className="overflow-x-auto rounded-lg bg-slate-900 p-4 text-xs text-slate-100">
-                  {JSON.stringify(exec.input, null, 2)}
-                </pre>
-              </CardContent>
-            </Card>
-          )}
-          {exec.output && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Output Payload</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <pre className="overflow-x-auto rounded-lg bg-slate-900 p-4 text-xs text-slate-100">
-                  {JSON.stringify(exec.output, null, 2)}
-                </pre>
-              </CardContent>
-            </Card>
-          )}
-        </div>
+      {exec.input && Object.keys(exec.input).length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Input Payload</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <pre className="overflow-x-auto rounded-lg bg-slate-900 p-4 text-xs text-slate-100">
+              {JSON.stringify(exec.input, null, 2)}
+            </pre>
+          </CardContent>
+        </Card>
       )}
     </div>
   )

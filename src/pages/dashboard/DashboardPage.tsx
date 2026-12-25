@@ -10,19 +10,18 @@ import {
   YAxis,
 } from 'recharts'
 import {
-  Activity,
-  Building2,
   CalendarCheck2,
   CheckSquare,
   Clock,
   FolderKanban,
+  GitBranch,
   Server,
   Users,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import { PERMISSIONS } from '@/constants/permissions'
-import { ROLES } from '@/constants/roles'
+import { ROLES, TASK_STATUS_LABELS, type TaskStatus } from '@/constants/roles'
 import { analyticsService } from '@/services/analytics.service'
 import { attendanceService } from '@/services/attendance.service'
 import { projectService } from '@/services/project.service'
@@ -46,13 +45,13 @@ export function DashboardPage() {
   const queryClient = useQueryClient()
 
   const canAnalytics = hasPermission(PERMISSIONS.ANALYTICS_READ)
-  const canProjects = hasPermission(PERMISSIONS.PROJECTS_READ)
-  const canTasks = hasPermission(PERMISSIONS.TASKS_READ)
-  const canActivity = hasPermission(PERMISSIONS.ACTIVITY_READ)
+  const canProjects = hasPermission(PERMISSIONS.PROJECT_READ)
+  const canTasks = hasPermission(PERMISSIONS.TASK_READ)
+  const canActivity = hasPermission(PERMISSIONS.AUDIT_READ)
   const canSystem = hasPermission(PERMISSIONS.SYSTEM_READ)
   const canAttendance =
     hasPermission(PERMISSIONS.ATTENDANCE_CHECKIN) ||
-    hasPermission(PERMISSIONS.ATTENDANCE_READ_OWN)
+    hasPermission(PERMISSIONS.ATTENDANCE_READ)
 
   const dashboardQuery = useQuery({
     queryKey: ['analytics', 'dashboard'],
@@ -101,6 +100,7 @@ export function DashboardPage() {
     onSuccess: () => {
       toast.success('Checked in', 'Your attendance check-in has been recorded.')
       queryClient.invalidateQueries({ queryKey: ['attendance'] })
+      queryClient.invalidateQueries({ queryKey: ['analytics', 'dashboard'] })
     },
     onError: (err) => toast.error('Check-in failed', normalizeApiError(err).message),
   })
@@ -110,26 +110,25 @@ export function DashboardPage() {
     onSuccess: () => {
       toast.success('Checked out', 'Your attendance check-out has been recorded.')
       queryClient.invalidateQueries({ queryKey: ['attendance'] })
+      queryClient.invalidateQueries({ queryKey: ['analytics', 'dashboard'] })
     },
     onError: (err) => toast.error('Check-out failed', normalizeApiError(err).message),
   })
 
   const analytics = dashboardQuery.data
-  const summary = analytics?.summary || {}
-  const kpis = analytics?.kpis || []
-  const chartEntries = analytics?.charts ? Object.entries(analytics.charts) : []
-  const primaryChartData = chartEntries[0]?.[1] || []
-  const primaryChartKeys =
-    primaryChartData.length > 0
-      ? Object.keys(primaryChartData[0]).filter((k) => typeof primaryChartData[0][k] === 'number')
-      : []
+  const taskChartData = analytics?.tasks?.byStatus
+    ? Object.entries(analytics.tasks.byStatus).map(([status, count]) => ({
+        status: TASK_STATUS_LABELS[status as TaskStatus] || status,
+        count,
+      }))
+    : []
 
   const latestAttendance = myAttendanceQuery.data?.items?.[0]
   const isCheckedInToday = Boolean(latestAttendance?.checkIn && !latestAttendance?.checkOut)
 
   const roleSubtitle: Record<string, string> = {
     [ROLES.SUPER_ADMIN]: 'Platform-wide operations, organizations, and system health overview.',
-    [ROLES.ORGANIZATION_ADMIN]: 'Organization workforce, projects, workflows, and compliance overview.',
+    [ROLES.ORG_ADMIN]: 'Organization workforce, projects, workflows, and compliance overview.',
     [ROLES.HR_MANAGER]: 'Workforce directory, attendance metrics, and employee operations.',
     [ROLES.PROJECT_MANAGER]: 'Assigned projects, delivery progress, and team task execution.',
     [ROLES.DEPARTMENT_MANAGER]: 'Department workforce, initiatives, and operational metrics.',
@@ -183,101 +182,93 @@ export function DashboardPage() {
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {kpis.length > 0 ? (
-            kpis.slice(0, 4).map((kpi, idx) => (
-              <StatCard
-                key={kpi.key || kpi.label || idx}
-                title={kpi.label}
-                value={kpi.value}
-                trend={typeof kpi.change === 'number' ? { value: kpi.change } : undefined}
-                icon={<Activity className="h-5 w-5" />}
-              />
-            ))
-          ) : (
-            <>
-              {canProjects && (
-                <StatCard
-                  title="Projects"
-                  value={summary.totalProjects ?? projectsQuery.data?.pagination.total ?? 0}
-                  subtitle="Accessible projects"
-                  icon={<FolderKanban className="h-5 w-5" />}
-                />
-              )}
-              {canTasks && (
-                <StatCard
-                  title="Tasks"
-                  value={summary.totalTasks ?? tasksQuery.data?.pagination.total ?? 0}
-                  subtitle="Active tracked tasks"
-                  icon={<CheckSquare className="h-5 w-5" />}
-                />
-              )}
-              {hasPermission(PERMISSIONS.USERS_READ) && (
-                <StatCard
-                  title="Employees"
-                  value={summary.totalEmployees ?? summary.totalUsers ?? '—'}
-                  subtitle="Workforce headcount"
-                  icon={<Users className="h-5 w-5" />}
-                />
-              )}
-              {hasPermission(PERMISSIONS.ORGANIZATIONS_READ) && (
-                <StatCard
-                  title="Organizations"
-                  value={summary.totalOrganizations ?? '—'}
-                  subtitle="Managed tenants"
-                  icon={<Building2 className="h-5 w-5" />}
-                />
-              )}
-              {canSystem && (
-                <StatCard
-                  title="System Health"
-                  value={healthQuery.data?.status || 'Pending'}
-                  subtitle={
-                    healthQuery.data?.uptime
-                      ? `Uptime: ${Math.floor(healthQuery.data.uptime / 60)}m`
-                      : 'Monitoring endpoint'
-                  }
-                  icon={<Server className="h-5 w-5" />}
-                />
-              )}
-              {canAttendance && (
-                <StatCard
-                  title="Latest Attendance"
-                  value={latestAttendance?.status || 'Not checked in'}
-                  subtitle={
-                    latestAttendance
-                      ? formatDurationHours(
-                          latestAttendance.workingHours,
-                          latestAttendance.durationMinutes,
-                        )
-                      : 'Check in to start tracking'
-                  }
-                  icon={<Clock className="h-5 w-5" />}
-                />
-              )}
-            </>
+          {canProjects && (
+            <StatCard
+              title="Projects"
+              value={analytics?.projects?.total ?? projectsQuery.data?.pagination.total ?? 0}
+              subtitle={
+                analytics?.projects
+                  ? `Avg progress: ${analytics.projects.averageProgress}%`
+                  : 'Accessible projects'
+              }
+              icon={<FolderKanban className="h-5 w-5" />}
+            />
+          )}
+          {canTasks && (
+            <StatCard
+              title="Tasks"
+              value={analytics?.tasks?.total ?? tasksQuery.data?.pagination.total ?? 0}
+              subtitle={
+                analytics?.tasks
+                  ? `${analytics.tasks.completionRate}% completed · ${analytics.tasks.overdue} overdue`
+                  : 'Active tracked tasks'
+              }
+              icon={<CheckSquare className="h-5 w-5" />}
+            />
+          )}
+          {hasPermission(PERMISSIONS.USER_READ) && (
+            <StatCard
+              title="Employees"
+              value={analytics?.employees?.total ?? '—'}
+              subtitle={
+                analytics?.employees
+                  ? `${analytics.employees.active} active · ${analytics.departments?.total ?? 0} depts`
+                  : 'Workforce headcount'
+              }
+              icon={<Users className="h-5 w-5" />}
+            />
+          )}
+          {hasPermission(PERMISSIONS.WORKFLOW_READ) && (
+            <StatCard
+              title="Active Workflows"
+              value={analytics?.workflows?.active ?? 0}
+              subtitle={
+                analytics?.workflows
+                  ? `${analytics.workflows.total} total configured`
+                  : 'Automation rules'
+              }
+              icon={<GitBranch className="h-5 w-5" />}
+            />
+          )}
+          {canSystem && (
+            <StatCard
+              title="System Health"
+              value={healthQuery.data?.status || 'Checking...'}
+              subtitle={
+                typeof healthQuery.data?.uptimeSeconds === 'number'
+                  ? `Uptime: ${Math.floor(healthQuery.data.uptimeSeconds / 60)}m`
+                  : 'Monitoring endpoint'
+              }
+              icon={<Server className="h-5 w-5" />}
+            />
+          )}
+          {canAttendance && (
+            <StatCard
+              title="Latest Attendance"
+              value={isCheckedInToday ? 'Checked In' : latestAttendance?.status || 'Not checked in'}
+              subtitle={
+                latestAttendance
+                  ? formatDurationHours(undefined, latestAttendance.workedMinutes)
+                  : 'Check in to start tracking'
+              }
+              icon={<Clock className="h-5 w-5" />}
+            />
           )}
         </div>
       )}
 
-      {canAnalytics && primaryChartData.length > 0 && primaryChartKeys.length > 0 && (
+      {canAnalytics && taskChartData.length > 0 && (
         <ChartCard
-          title={chartEntries[0][0].replace(/([A-Z])/g, ' $1').trim() || 'Performance Overview'}
+          title="Task Distribution by Status"
           description="Live analytics feed from WorkSphere API"
         >
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={primaryChartData}>
+            <BarChart data={taskChartData}>
               <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-              <XAxis dataKey={Object.keys(primaryChartData[0])[0]} tick={{ fontSize: 12 }} />
-              <YAxis tick={{ fontSize: 12 }} />
+              <XAxis dataKey="status" tick={{ fontSize: 12 }} />
+              <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
               <Tooltip />
-              {primaryChartKeys.slice(0, 3).map((key, idx) => (
-                <Bar
-                  key={key}
-                  dataKey={key}
-                  fill={['#4f46e5', '#16a34a', '#f59e0b'][idx % 3]}
-                  radius={[4, 4, 0, 0]}
-                />
-              ))}
+              <Bar dataKey="count" fill="#4f46e5" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
@@ -366,24 +357,32 @@ export function DashboardPage() {
         )}
       </div>
 
-      {canActivity && (
+      {(canActivity || (analytics?.recentActivity && analytics.recentActivity.length > 0)) && (
         <Card>
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle>Recent Activity</CardTitle>
-            <Link
-              to="/activity-logs"
-              className="text-xs font-medium text-indigo-600 hover:underline"
-            >
-              View activity log
-            </Link>
+            {canActivity && (
+              <Link
+                to="/activity-logs"
+                className="text-xs font-medium text-indigo-600 hover:underline"
+              >
+                View activity log
+              </Link>
+            )}
           </CardHeader>
           <CardContent>
-            {activityQuery.isLoading ? (
+            {canActivity && activityQuery.isLoading ? (
               <LoadingSpinner />
-            ) : activityQuery.error ? (
+            ) : canActivity && activityQuery.error ? (
               <ErrorState error={activityQuery.error} onRetry={() => activityQuery.refetch()} />
             ) : (
-              <ActivityTimeline items={activityQuery.data?.items ?? []} />
+              <ActivityTimeline
+                items={
+                  canActivity
+                    ? activityQuery.data?.items ?? []
+                    : analytics?.recentActivity ?? []
+                }
+              />
             )}
           </CardContent>
         </Card>

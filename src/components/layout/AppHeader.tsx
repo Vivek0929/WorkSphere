@@ -16,6 +16,7 @@ import { useAuth } from '@/context/AuthContext'
 import { notificationService } from '@/services/notification.service'
 import { organizationService } from '@/services/organization.service'
 import { PERMISSIONS } from '@/constants/permissions'
+import { ROLES, getRoleLabel } from '@/constants/roles'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { Badge } from '@/components/ui/Badge'
 import { formatRelativeTime } from '@/utils/format'
@@ -52,23 +53,30 @@ export function AppHeader({ onOpenMobileNav }: { onOpenMobileNav: () => void }) 
     return () => document.removeEventListener('mousedown', onDocClick)
   }, [])
 
+  const isSuperAdmin = user?.role === ROLES.SUPER_ADMIN
+
   const { data: orgList } = useQuery({
     queryKey: ['organizations', 'header-selector'],
     queryFn: () => organizationService.getOrganizations({ limit: 50 }),
-    enabled: organizations.length === 0 && hasPermission(PERMISSIONS.ORGANIZATIONS_READ),
+    enabled:
+      hasPermission(PERMISSIONS.ORGANIZATION_READ) &&
+      (isSuperAdmin || organizations.length === 0),
     retry: false,
   })
 
   const availableOrgs =
-    organizations.length > 0
-      ? organizations
-      : (orgList?.items ?? []).map((o) => ({ id: o.id, name: o.name }))
+    isSuperAdmin && orgList?.items?.length
+      ? orgList.items.map((o) => ({ id: o.id, name: o.name }))
+      : organizations.length > 0
+        ? organizations
+        : (orgList?.items ?? []).map((o) => ({ id: o.id, name: o.name }))
 
   const { data: unreadData } = useQuery({
     queryKey: ['notifications', 'unread'],
     queryFn: () => notificationService.getUnreadNotifications({ limit: 6 }),
     refetchInterval: 30000,
     retry: false,
+    enabled: hasPermission(PERMISSIONS.NOTIFICATION_READ),
   })
 
   const markReadMutation = useMutation({
@@ -79,17 +87,20 @@ export function AppHeader({ onOpenMobileNav }: { onOpenMobileNav: () => void }) 
   })
 
   const unreadItems = unreadData?.items ?? []
-  const unreadCount = unreadData?.pagination?.total ?? unreadItems.length
+  const unreadCount =
+    unreadData?.pagination?.unreadCount ??
+    unreadData?.pagination?.total ??
+    unreadItems.length
 
   const handleGlobalSearch = (e: React.FormEvent) => {
     e.preventDefault()
     const q = globalSearch.trim()
     if (!q) return
-    if (hasPermission(PERMISSIONS.TASKS_READ)) {
+    if (hasPermission(PERMISSIONS.TASK_READ)) {
       navigate(`/tasks?search=${encodeURIComponent(q)}`)
-    } else if (hasPermission(PERMISSIONS.PROJECTS_READ)) {
+    } else if (hasPermission(PERMISSIONS.PROJECT_READ)) {
       navigate(`/projects?search=${encodeURIComponent(q)}`)
-    } else if (hasPermission(PERMISSIONS.USERS_READ)) {
+    } else if (hasPermission(PERMISSIONS.USER_READ)) {
       navigate(`/employees?search=${encodeURIComponent(q)}`)
     }
   }
@@ -106,15 +117,17 @@ export function AppHeader({ onOpenMobileNav }: { onOpenMobileNav: () => void }) 
           <Menu className="h-5 w-5" />
         </button>
 
-        {availableOrgs.length > 0 && (
+        {(availableOrgs.length > 0 || isSuperAdmin) && (
           <div className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 sm:flex">
             <Building2 className="h-4 w-4 text-slate-500 shrink-0" />
             <select
               aria-label="Select active organization"
-              value={activeOrganizationId || availableOrgs[0]?.id || ''}
+              value={activeOrganizationId || ''}
+              disabled={!isSuperAdmin && availableOrgs.length <= 1}
               onChange={(e) => setOrganizationId(e.target.value || null)}
-              className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none max-w-[160px]"
+              className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none max-w-[180px]"
             >
+              {isSuperAdmin && <option value="">All Organizations (Global)</option>}
               {availableOrgs.map((org) => (
                 <option key={org.id} value={org.id}>
                   {org.name}
@@ -212,7 +225,9 @@ export function AppHeader({ onOpenMobileNav }: { onOpenMobileNav: () => void }) 
               <p className="text-xs font-semibold text-slate-900 leading-tight max-w-[130px] truncate">
                 {user?.name || 'User'}
               </p>
-              <p className="text-[11px] text-slate-500 leading-tight">{user?.role || 'Member'}</p>
+              <p className="text-[11px] text-slate-500 leading-tight">
+                {getRoleLabel(user?.role)}
+              </p>
             </div>
             <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
           </button>
@@ -223,7 +238,7 @@ export function AppHeader({ onOpenMobileNav }: { onOpenMobileNav: () => void }) 
                 <p className="truncate text-sm font-semibold text-slate-900">{user?.name}</p>
                 <p className="truncate text-xs text-slate-500">{user?.email}</p>
                 <Badge variant="primary" className="mt-1.5">
-                  {user?.role}
+                  {getRoleLabel(user?.role)}
                 </Badge>
               </div>
               <div className="py-1">

@@ -7,9 +7,10 @@ import { z } from 'zod'
 import { Edit3 } from 'lucide-react'
 import { userService } from '@/services/user.service'
 import { departmentService } from '@/services/department.service'
-import { employeeSchema } from '@/schemas/domain.schema'
-import { ALL_ROLES } from '@/constants/roles'
+import { employeeEditSchema } from '@/schemas/domain.schema'
+import { getRoleLabel } from '@/constants/roles'
 import { PERMISSIONS } from '@/constants/permissions'
+import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
@@ -26,10 +27,11 @@ import { EmptyState, ErrorState, LoadingSpinner } from '@/components/common/Stat
 import { formatDate } from '@/utils/format'
 import { normalizeApiError } from '@/utils/apiError'
 
-type EmployeeValues = z.infer<typeof employeeSchema>
+type EmployeeEditValues = z.infer<typeof employeeEditSchema>
 
 export function EmployeeDetailsPage() {
   const { id = '' } = useParams()
+  const { user: currentUser, hasPermission } = useAuth()
   const toast = useToast()
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState('overview')
@@ -70,36 +72,57 @@ export function EmployeeDetailsPage() {
     handleSubmit,
     reset,
     formState: { errors },
-  } = useForm<EmployeeValues>({
-    resolver: zodResolver(employeeSchema),
+  } = useForm<EmployeeEditValues>({
+    resolver: zodResolver(employeeEditSchema),
   })
+
+  const isSelf = currentUser?.id === id
+  const canAssignDepartment = hasPermission(PERMISSIONS.USER_ASSIGN_DEPARTMENT) && !isSelf
 
   useEffect(() => {
     const u = userQuery.data
     if (u) {
+      const deptId =
+        u.departmentId ||
+        (u.department && typeof u.department === 'object'
+          ? u.department.id || u.department._id || ''
+          : typeof u.department === 'string'
+            ? u.department
+            : '')
       reset({
-        name: u.name,
+        firstName: u.firstName || '',
+        lastName: u.lastName || '',
         email: u.email,
-        role: u.role,
-        departmentId: u.departmentId || (typeof u.department === 'object' ? u.department?.id : ''),
-        jobTitle: u.jobTitle || '',
+        department: deptId,
+        designation: u.designation || u.jobTitle || '',
+        employeeId: u.employeeId || '',
         phone: u.phone || '',
-        status: (u.status as 'active' | 'inactive' | 'suspended') || 'active',
       })
     }
   }, [userQuery.data, reset])
 
   const updateMutation = useMutation({
-    mutationFn: async (values: EmployeeValues) => {
-      const updated = await userService.updateUser(id, {
-        name: values.name,
-        email: values.email,
-        jobTitle: values.jobTitle,
-        phone: values.phone,
-      })
-      if (values.departmentId !== undefined) {
+    mutationFn: async (values: EmployeeEditValues) => {
+      const payload = isSelf
+        ? {
+            firstName: values.firstName,
+            lastName: values.lastName,
+            designation: values.designation,
+            phone: values.phone,
+          }
+        : {
+            firstName: values.firstName,
+            lastName: values.lastName,
+            email: values.email,
+            designation: values.designation,
+            employeeId: values.employeeId || undefined,
+            phone: values.phone,
+          }
+
+      const updated = await userService.updateUser(id, payload)
+      if (canAssignDepartment && values.department !== undefined) {
         await userService.updateUserDepartment(id, {
-          departmentId: values.departmentId || null,
+          department: values.department || null,
         })
       }
       return updated
@@ -118,19 +141,23 @@ export function EmployeeDetailsPage() {
   }
 
   const emp = userQuery.data
+  const deptName =
+    emp.department && typeof emp.department === 'object'
+      ? emp.department.name
+      : emp.department || 'Unassigned'
 
   return (
     <div className="space-y-6">
       <PageHeader
         title={emp.name}
-        description={emp.jobTitle || emp.email}
+        description={emp.designation || emp.jobTitle || emp.email}
         breadcrumbs={[
           { label: 'Dashboard', to: '/dashboard' },
           { label: 'Employees', to: '/employees' },
           { label: emp.name },
         ]}
         actions={
-          <PermissionGuard permission={PERMISSIONS.USERS_UPDATE}>
+          <PermissionGuard permission={PERMISSIONS.USER_UPDATE}>
             <Button onClick={() => setEditOpen(true)}>
               <Edit3 className="h-4 w-4" />
               Edit Employee
@@ -147,7 +174,7 @@ export function EmployeeDetailsPage() {
               <h2 className="text-lg font-semibold text-slate-900">{emp.name}</h2>
               <p className="text-sm text-slate-500">{emp.email}</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Badge variant="primary">{emp.role}</Badge>
+                <Badge variant="primary">{getRoleLabel(emp.role)}</Badge>
                 <StatusBadge
                   status={emp.status ?? (emp.isActive === false ? 'inactive' : 'active')}
                 />
@@ -156,11 +183,11 @@ export function EmployeeDetailsPage() {
           </div>
           <div className="text-sm text-slate-600">
             <p>
-              <span className="text-slate-400">Department:</span>{' '}
-              {typeof emp.department === 'object' ? emp.department?.name : emp.department || 'Unassigned'}
+              <span className="text-slate-400">Department:</span> {deptName}
             </p>
             <p className="mt-1">
-              <span className="text-slate-400">Joined:</span> {formatDate(emp.createdAt)}
+              <span className="text-slate-400">Joined:</span>{' '}
+              {formatDate(emp.dateOfJoining || emp.createdAt)}
             </p>
           </div>
         </CardContent>
@@ -192,8 +219,12 @@ export function EmployeeDetailsPage() {
               <p className="font-medium text-slate-900">{emp.email}</p>
             </div>
             <div>
-              <p className="text-xs text-slate-500">Job Title</p>
-              <p className="font-medium text-slate-900">{emp.jobTitle || '—'}</p>
+              <p className="text-xs text-slate-500">Employee ID</p>
+              <p className="font-medium text-slate-900">{emp.employeeId || '—'}</p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Designation</p>
+              <p className="font-medium text-slate-900">{emp.designation || emp.jobTitle || '—'}</p>
             </div>
             <div>
               <p className="text-xs text-slate-500">Phone</p>
@@ -201,13 +232,11 @@ export function EmployeeDetailsPage() {
             </div>
             <div>
               <p className="text-xs text-slate-500">Role</p>
-              <p className="font-medium text-slate-900">{emp.role}</p>
+              <p className="font-medium text-slate-900">{getRoleLabel(emp.role)}</p>
             </div>
             <div>
               <p className="text-xs text-slate-500">Department</p>
-              <p className="font-medium text-slate-900">
-                {typeof emp.department === 'object' ? emp.department?.name : emp.department || '—'}
-              </p>
+              <p className="font-medium text-slate-900">{deptName}</p>
             </div>
           </CardContent>
         </Card>
@@ -297,13 +326,21 @@ export function EmployeeDetailsPage() {
 
       <FormDialog open={editOpen} onClose={() => setEditOpen(false)} title="Edit Employee">
         <form onSubmit={handleSubmit((v) => updateMutation.mutate(v))} className="space-y-4">
-          <Input label="Full Name" error={errors.name?.message} {...register('name')} />
-          <Input label="Email" error={errors.email?.message} {...register('email')} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input label="Job Title" {...register('jobTitle')} />
+            <Input label="First Name" error={errors.firstName?.message} {...register('firstName')} />
+            <Input label="Last Name" error={errors.lastName?.message} {...register('lastName')} />
+          </div>
+          {!isSelf && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Input label="Email" error={errors.email?.message} {...register('email')} />
+              <Input label="Employee ID" {...register('employeeId')} />
+            </div>
+          )}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input label="Designation" {...register('designation')} />
             <Input label="Phone" {...register('phone')} />
           </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {canAssignDepartment && (
             <Select
               label="Department"
               placeholder="Unassigned"
@@ -311,17 +348,11 @@ export function EmployeeDetailsPage() {
                 label: d.name,
                 value: d.id,
               }))}
-              {...register('departmentId')}
+              {...register('department')}
             />
-            <Select
-              label="Role"
-              disabled
-              options={ALL_ROLES.map((r) => ({ label: r, value: r }))}
-              {...register('role')}
-            />
-          </div>
+          )}
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setEditOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" isLoading={updateMutation.isPending}>

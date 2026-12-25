@@ -1,163 +1,84 @@
 # WorkSphere Web — Backend Integration Contract
 
+This frontend is fully aligned with **WorkSphere API** (`../WorkSphere_API`).
+
 ## 1. API Base Configuration
 
 - **Development Base URL:** `http://localhost:3000/api/v1`
-- **Environment Variable:** `VITE_API_BASE_URL=http://localhost:3000/api/v1`
-- **Auth Mode Config:** `VITE_AUTH_MODE=auto` (`auto` | `cookie` | `bearer`)
-- **Upload Field Config:** `VITE_UPLOAD_FIELD_NAME=file` (configurable without UI changes once confirmed)
+- **Frontend Environment (`WorkSphere/.env`):**
+  - `VITE_API_BASE_URL=http://localhost:3000/api/v1`
+  - `VITE_AUTH_MODE=auto` (`auto` | `cookie` | `bearer`)
+  - `VITE_UPLOAD_FIELD_NAME=file`
+- **Backend Environment (`WorkSphere_API/.env`):**
+  - `PORT=3000`
+  - `API_PREFIX=/api/v1`
+  - `CLIENT_URL=http://localhost:5173`
+  - `CORS_ORIGINS=*` (or `http://localhost:5173`)
+  - `MONGODB_URI=mongodb://127.0.0.1:27017/worksphere`
 
 ---
 
-## 2. Authentication & Response Conventions
+## 2. Authentication & Response Conventions (Confirmed)
 
-### Authentication Mechanism — **Pending Backend Confirmation**
-- Implemented adaptable support in `src/services/api.ts` (`withCredentials: true` for HTTP-only cookies AND automatic `Authorization: Bearer <token>` header attachment if `login`/`refresh-token` returns tokens in JSON).
-- On app initialization and post-login, the frontend calls `GET /auth/me` to retrieve the authenticated user, role, permissions, and organization context.
-
-### Response Envelope Normalization — **Pending Backend Confirmation**
-- `src/utils/apiResponse.ts` unwraps both `{ success, data, meta/pagination }` and direct resource/array responses so UI components remain decoupled from envelope variations.
-
-### Error Format — **Pending Backend Confirmation**
-- `src/utils/apiError.ts` handles `400`, `401`, `403`, `404`, `409`, `422`, `429`, and `500` responses, normalizing `{ message, errors/details }` into structured user-safe `ApiError` messages without exposing raw stack traces.
+- **Auth Mechanism:** Dual support — `Authorization: Bearer <accessToken>` header and `httpOnly` cookies (`worksphere_access_token`, `worksphere_refresh_token`). Refresh tokens rotate on `POST /auth/refresh-token` (sent in body and/or cookie).
+- **Session Initialization:** On load and post-login, the frontend calls `GET /auth/me` which returns `{ user, role, permissions }`.
+- **Organization Context:**
+  - Non-`super_admin` users are automatically scoped to their own organization.
+  - `super_admin` users can switch between Global Scope (no header) and any organization via the `x-organization-id` header selector in the header bar or Organizations page.
+- **Response Envelope:** `{ success, message, data, meta }` normalized by `src/utils/apiResponse.ts` (maps `_id` → `id`, `firstName` + `lastName` → `name`, `designation` → `jobTitle`, `avatarUrl` → `avatar`).
+- **Error Format:** `{ success: false, message, errors: [{ field, message, location }] }` normalized by `src/utils/apiError.ts`.
 
 ---
 
-## 3. Complete Route Mapping & Integration Status
+## 3. Roles & Permissions (Confirmed)
 
-| Module | Method | Endpoint | Auth | Permission Scope | Status |
-|---|---|---|---|---|---|
-| **Auth** | POST | `/auth/register` | Public | — | Pending Backend Verification |
-| **Auth** | POST | `/auth/login` | Public | — | Pending Backend Verification |
-| **Auth** | POST | `/auth/logout` | Required | Authenticated | Pending Backend Verification |
-| **Auth** | POST | `/auth/refresh-token` | Cookie / Refresh Token | — | Pending Backend Verification |
-| **Auth** | POST | `/auth/forgot-password` | Public | — | Pending Backend Verification |
-| **Auth** | POST | `/auth/reset-password` | Public (Token) | — | Pending Backend Verification |
-| **Auth** | POST | `/auth/change-password` | Required | Authenticated | Pending Backend Verification |
-| **Auth** | POST | `/auth/verify-email` | Public (Token) | — | Pending Backend Verification |
-| **Auth** | POST | `/auth/resend-verification` | Public | — | Pending Backend Verification |
-| **Auth** | GET | `/auth/me` | Required | Authenticated | Pending Backend Verification |
-| **Organizations** | POST | `/organizations` | Required | `organizations:create` | Pending Backend Verification |
-| **Organizations** | GET | `/organizations` | Required | `organizations:read` | Pending Backend Verification |
-| **Organizations** | GET | `/organizations/:id` | Required | `organizations:read` | Pending Backend Verification |
-| **Organizations** | PATCH | `/organizations/:id` | Required | `organizations:update` | Pending Backend Verification |
-| **Organizations** | DELETE | `/organizations/:id` | Required | `organizations:delete` | Pending Backend Verification |
-| **Organizations** | GET | `/organizations/:id/settings` | Required | `organizations:settings:read` | Pending Backend Verification |
-| **Organizations** | PATCH | `/organizations/:id/settings` | Required | `organizations:settings:update` | Pending Backend Verification |
-| **Users** | POST | `/users` | Required | `users:create` | Pending Backend Verification |
-| **Users** | GET | `/users` | Required | `users:read` | Pending Backend Verification |
-| **Users** | GET | `/users/:id` | Required | `users:read` | Pending Backend Verification |
-| **Users** | PATCH | `/users/:id` | Required | `users:update` | Pending Backend Verification |
-| **Users** | DELETE | `/users/:id` | Required | `users:delete` | Pending Backend Verification |
-| **Users** | PATCH | `/users/:id/role` | Required | `users:role:update` | Pending Backend Verification |
-| **Users** | PATCH | `/users/:id/status` | Required | `users:status:update` | Pending Backend Verification |
-| **Users** | PATCH | `/users/:id/department` | Required | `users:department:update` | Pending Backend Verification |
-| **Users** | GET | `/users/:id/projects` | Required | `users:read` | Pending Backend Verification |
-| **Users** | GET | `/users/:id/tasks` | Required | `users:read` | Pending Backend Verification |
-| **Users** | GET | `/users/:id/activity` | Required | `users:read` | Pending Backend Verification |
-| **Departments** | POST | `/departments` | Required | `departments:create` | Pending Backend Verification |
-| **Departments** | GET | `/departments` | Required | `departments:read` | Pending Backend Verification |
-| **Departments** | GET | `/departments/:id` | Required | `departments:read` | Pending Backend Verification |
-| **Departments** | PATCH | `/departments/:id` | Required | `departments:update` | Pending Backend Verification |
-| **Departments** | DELETE | `/departments/:id` | Required | `departments:delete` | Pending Backend Verification |
-| **Departments** | PATCH | `/departments/:id/manager` | Required | `departments:update` | Pending Backend Verification |
-| **Departments** | GET | `/departments/:id/employees` | Required | `departments:read` | Pending Backend Verification |
-| **Departments** | GET | `/departments/:id/projects` | Required | `departments:read` | Pending Backend Verification |
-| **Departments** | GET | `/departments/:id/statistics` | Required | `departments:read` | Pending Backend Verification |
-| **Projects** | POST | `/projects` | Required | `projects:create` | Pending Backend Verification |
-| **Projects** | GET | `/projects` | Required | `projects:read` | Pending Backend Verification |
-| **Projects** | GET | `/projects/:id` | Required | `projects:read` | Pending Backend Verification |
-| **Projects** | PATCH | `/projects/:id` | Required | `projects:update` | Pending Backend Verification |
-| **Projects** | DELETE | `/projects/:id` | Required | `projects:delete` | Pending Backend Verification |
-| **Projects** | PATCH | `/projects/:id/status` | Required | `projects:update` | Pending Backend Verification |
-| **Projects** | POST | `/projects/:id/members` | Required | `projects:members:manage` | Pending Backend Verification |
-| **Projects** | DELETE | `/projects/:id/members/:userId` | Required | `projects:members:manage` | Pending Backend Verification |
-| **Projects** | GET | `/projects/:id/members` | Required | `projects:read` | Pending Backend Verification |
-| **Projects** | GET | `/projects/:id/tasks` | Required | `projects:read` | Pending Backend Verification |
-| **Projects** | GET | `/projects/:id/activity` | Required | `projects:read` | Pending Backend Verification |
-| **Tasks** | POST | `/tasks` | Required | `tasks:create` | Pending Backend Verification |
-| **Tasks** | GET | `/tasks` | Required | `tasks:read` | Pending Backend Verification |
-| **Tasks** | GET | `/tasks/:id` | Required | `tasks:read` | Pending Backend Verification |
-| **Tasks** | PATCH | `/tasks/:id` | Required | `tasks:update` | Pending Backend Verification |
-| **Tasks** | DELETE | `/tasks/:id` | Required | `tasks:delete` | Pending Backend Verification |
-| **Tasks** | PATCH | `/tasks/:id/status` | Required | `tasks:update` | Pending Backend Verification |
-| **Tasks** | PATCH | `/tasks/:id/assign` | Required | `tasks:assign` | Pending Backend Verification |
-| **Tasks** | PATCH | `/tasks/:id/priority` | Required | `tasks:update` | Pending Backend Verification |
-| **Tasks** | POST | `/tasks/:id/comments` | Required | `tasks:comment` | Pending Backend Verification |
-| **Tasks** | GET | `/tasks/:id/comments` | Required | `tasks:read` | Pending Backend Verification |
-| **Tasks** | PATCH | `/tasks/:id/comments/:commentId` | Required | `tasks:comment` | Pending Backend Verification |
-| **Tasks** | DELETE | `/tasks/:id/comments/:commentId` | Required | `tasks:comment` | Pending Backend Verification |
-| **Tasks** | GET | `/tasks/:id/activity` | Required | `tasks:read` | Pending Backend Verification |
-| **Documents** | POST | `/documents/upload` | Required | `documents:upload` | Pending Backend Verification |
-| **Documents** | GET | `/documents` | Required | `documents:read` | Pending Backend Verification |
-| **Documents** | GET | `/documents/:id` | Required | `documents:read` | Pending Backend Verification |
-| **Documents** | GET | `/documents/:id/download` | Required | `documents:download` | Pending Backend Verification |
-| **Documents** | PATCH | `/documents/:id` | Required | `documents:update` | Pending Backend Verification |
-| **Documents** | DELETE | `/documents/:id` | Required | `documents:delete` | Pending Backend Verification |
-| **Documents** | GET | `/projects/:id/documents` | Required | `documents:read` | Pending Backend Verification |
-| **Attendance** | POST | `/attendance/check-in` | Required | `attendance:checkin` | Pending Backend Verification |
-| **Attendance** | POST | `/attendance/check-out` | Required | `attendance:checkout` | Pending Backend Verification |
-| **Attendance** | GET | `/attendance` | Required | `attendance:read` | Pending Backend Verification |
-| **Attendance** | GET | `/attendance/me` | Required | `attendance:read:own` | Pending Backend Verification |
-| **Attendance** | GET | `/attendance/:id` | Required | `attendance:read` | Pending Backend Verification |
-| **Attendance** | PATCH | `/attendance/:id` | Required | `attendance:update` | Pending Backend Verification |
-| **Attendance** | GET | `/attendance/reports/daily` | Required | `attendance:reports` | Pending Backend Verification |
-| **Attendance** | GET | `/attendance/reports/monthly` | Required | `attendance:reports` | Pending Backend Verification |
-| **Attendance** | GET | `/attendance/employee/:userId` | Required | `attendance:read` | Pending Backend Verification |
-| **Notifications** | POST | `/notifications` | Required | `notifications:create` | Pending Backend Verification |
-| **Notifications** | GET | `/notifications` | Required | Authenticated | Pending Backend Verification |
-| **Notifications** | GET | `/notifications/unread` | Required | Authenticated | Pending Backend Verification |
-| **Notifications** | GET | `/notifications/:id` | Required | Authenticated | Pending Backend Verification |
-| **Notifications** | PATCH | `/notifications/:id/read` | Required | Authenticated | Pending Backend Verification |
-| **Notifications** | PATCH | `/notifications/read-all` | Required | Authenticated | Pending Backend Verification |
-| **Notifications** | DELETE | `/notifications/:id` | Required | Authenticated | Pending Backend Verification |
-| **Workflows** | POST | `/workflows` | Required | `workflows:create` | Pending Backend Verification |
-| **Workflows** | GET | `/workflows` | Required | `workflows:read` | Pending Backend Verification |
-| **Workflows** | GET | `/workflows/:id` | Required | `workflows:read` | Pending Backend Verification |
-| **Workflows** | PATCH | `/workflows/:id` | Required | `workflows:update` | Pending Backend Verification |
-| **Workflows** | DELETE | `/workflows/:id` | Required | `workflows:delete` | Pending Backend Verification |
-| **Workflows** | POST | `/workflows/:id/activate` | Required | `workflows:manage` | Pending Backend Verification |
-| **Workflows** | POST | `/workflows/:id/deactivate` | Required | `workflows:manage` | Pending Backend Verification |
-| **Workflows** | POST | `/workflows/:id/execute` | Required | `workflows:execute` | Pending Backend Verification |
-| **Workflows** | GET | `/workflows/:id/executions` | Required | `workflows:read` | Pending Backend Verification |
-| **Workflows** | GET | `/workflows/:id/executions/:executionId` | Required | `workflows:read` | Pending Backend Verification |
-| **Analytics** | GET | `/analytics/dashboard` | Required | `analytics:read` | Pending Backend Verification |
-| **Analytics** | GET | `/analytics/employees` | Required | `analytics:read` | Pending Backend Verification |
-| **Analytics** | GET | `/analytics/departments` | Required | `analytics:read` | Pending Backend Verification |
-| **Analytics** | GET | `/analytics/projects` | Required | `analytics:read` | Pending Backend Verification |
-| **Analytics** | GET | `/analytics/tasks` | Required | `analytics:read` | Pending Backend Verification |
-| **Analytics** | GET | `/analytics/attendance` | Required | `analytics:read` | Pending Backend Verification |
-| **Analytics** | GET | `/analytics/workflows` | Required | `analytics:read` | Pending Backend Verification |
-| **Reports** | GET | `/reports/employees` | Required | `reports:read` | Pending Backend Verification |
-| **Reports** | GET | `/reports/departments` | Required | `reports:read` | Pending Backend Verification |
-| **Reports** | GET | `/reports/projects` | Required | `reports:read` | Pending Backend Verification |
-| **Reports** | GET | `/reports/tasks` | Required | `reports:read` | Pending Backend Verification |
-| **Reports** | GET | `/reports/attendance` | Required | `reports:read` | Pending Backend Verification |
-| **Reports** | GET | `/reports/workflows` | Required | `reports:read` | Pending Backend Verification |
-| **Import** | POST | `/import/employees` | Required | `import:execute` | Pending Backend Verification |
-| **Import** | POST | `/import/departments` | Required | `import:execute` | Pending Backend Verification |
-| **Import** | POST | `/import/projects` | Required | `import:execute` | Pending Backend Verification |
-| **Import** | POST | `/import/tasks` | Required | `import:execute` | Pending Backend Verification |
-| **Export** | GET | `/export/employees` | Required | `export:execute` | Pending Backend Verification |
-| **Export** | GET | `/export/departments` | Required | `export:execute` | Pending Backend Verification |
-| **Export** | GET | `/export/projects` | Required | `export:execute` | Pending Backend Verification |
-| **Export** | GET | `/export/tasks` | Required | `export:execute` | Pending Backend Verification |
-| **Export** | GET | `/export/attendance` | Required | `export:execute` | Pending Backend Verification |
-| **Audit & Activity** | GET | `/audit-logs` | Required | `audit:read` | Pending Backend Verification |
-| **Audit & Activity** | GET | `/audit-logs/:id` | Required | `audit:read` | Pending Backend Verification |
-| **Audit & Activity** | GET | `/activity-logs` | Required | `activity:read` | Pending Backend Verification |
-| **Audit & Activity** | GET | `/users/:id/audit-logs` | Required | `audit:read` | Pending Backend Verification |
-| **System** | GET | `/system/health` | Required | `system:read` | Pending Backend Verification |
-| **System** | GET | `/system/status` | Required | `system:read` | Pending Backend Verification |
-| **System** | GET | `/system/database-status` | Required | `system:read` | Pending Backend Verification |
-| **System** | GET | `/system/logs` | Required | `system:logs:read` | Pending Backend Verification |
+All 7 backend role keys and 55 permission keys are synchronized in `src/constants/roles.ts` and `src/constants/permissions.ts`:
+
+- Roles: `super_admin`, `org_admin`, `hr_manager`, `project_manager`, `department_manager`, `team_leader`, `employee`
+- Permission format: `<module>:<action>` (e.g., `organization:read`, `user:assign_role`, `department:assign_manager`, `project:manage_members`, `task:comment`, `attendance:checkin`, `attendance:report`, `import:data`, `export:data`, `audit:read`, `system:read`).
+- `super_admin` holds `*`.
 
 ---
 
-## 4. Pending Backend Confirmations
+## 4. Module Alignment Status
 
-1. **Exact Auth Mode**: Cookie-based (`HttpOnly`) vs Bearer token payload keys (`accessToken`/`token`, `refreshToken`).
-2. **Exact Permission Strings in `GET /auth/me`**: Frontend checks normalized permission strings + falls back to backend-provided permission list without hardcoding security assumptions; exact permission keys should be aligned once `WorkSphere_API` is available.
-3. **Multipart Upload Field Name**: Currently configurable via `VITE_UPLOAD_FIELD_NAME` (default `file`) for `POST /documents/upload` and `POST /import/*`.
-4. **Workflow Model Schema**: Exact enum values for `trigger.type`, `conditions[].operator`, and `actions[].type`. Frontend currently uses structured schema-driven editors and displays any backend-returned metadata dynamically.
-5. **Query Parameters**: Standard `page`, `limit`, `search`, `sortBy`, `sortOrder`, `startDate`, `endDate`, `status`, `priority`, `departmentId`, `projectId`, `organizationId` are passed via Axios `params` and omit empty values.
+| Module | Base Endpoint | Status |
+| --- | --- | --- |
+| **Auth** | `/auth/*` (register, login, logout, refresh-token, forgot/reset/change-password, verify-email, resend-verification, me) | Integrated |
+| **Organizations** | `/organizations/*` (CRUD, stats, nested `settings`) | Integrated |
+| **Users / Employees** | `/users/*` (CRUD, role, status, department, projects, tasks, activity) | Integrated |
+| **Departments** | `/departments/*` (CRUD, manager, employees, projects, statistics) | Integrated |
+| **Projects** | `/projects/*` (CRUD, status, members, tasks, activity) | Integrated |
+| **Tasks** | `/tasks/*` (CRUD, status, assign, priority, comments, activity) | Integrated |
+| **Documents** | `/documents/*`, `/projects/:id/documents` (upload with `category`/`visibility`/`project`, metadata, streamed download & preview) | Integrated |
+| **Attendance** | `/attendance/*` (check-in/out, me, all, employee, update/regularize, daily & monthly reports) | Integrated |
+| **Notifications** | `/notifications/*` (create with `recipient`/`type`/`priority`, list, unread with `unreadCount`, mark read, read-all, delete) | Integrated |
+| **Workflows** | `/workflows/*` (CRUD with backend trigger/condition/action enums, activate/deactivate, manual execute, execution steps) | Integrated |
+| **Analytics** | `/analytics/*` (dashboard, employees, departments, projects, tasks, attendance, workflows) | Integrated |
+| **Reports** | `/reports/*` (JSON summary/records + `?format=csv` streaming download) | Integrated |
+| **Import / Export** | `/import/*`, `/export/*` (CSV multipart upload with row errors & streaming CSV export) | Integrated |
+| **Audit & Activity Logs** | `/audit-logs`, `/audit-logs/:id`, `/activity-logs`, `/users/:id/audit-logs` | Integrated |
+| **System Monitoring** | `/system/health`, `/system/status`, `/system/database-status`, `/system/logs` (`level=app\|error\|emails`) | Integrated |
+
+---
+
+## 5. Local Startup Guide
+
+```bash
+# Terminal 1 — Backend
+cd WorkSphere_API
+npm install
+node scripts/setup-env.js
+npm run mongo:start
+npm run seed
+npm run dev
+
+# Terminal 2 — Frontend
+cd WorkSphere
+npm install
+npm run dev
+```
+
+- Backend API: `http://localhost:3000/api/v1` (Health: `http://localhost:3000/api/v1/system/health`)
+- Frontend App: `http://localhost:5173`
+- Super admin credentials are generated in `WorkSphere_API/.env` (`SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD`).

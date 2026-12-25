@@ -9,6 +9,8 @@ import { departmentService } from '@/services/department.service'
 import { userService } from '@/services/user.service'
 import { departmentSchema } from '@/schemas/domain.schema'
 import { PERMISSIONS } from '@/constants/permissions'
+import { getRoleLabel } from '@/constants/roles'
+import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import { PageHeader } from '@/components/common/PageHeader'
 import { StatCard } from '@/components/common/StatCard'
@@ -27,6 +29,7 @@ type DepartmentValues = z.infer<typeof departmentSchema>
 
 export function DepartmentDetailsPage() {
   const { id = '' } = useParams()
+  const { hasPermission } = useAuth()
   const toast = useToast()
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState('employees')
@@ -78,10 +81,13 @@ export function DepartmentDetailsPage() {
         name: deptQuery.data.name,
         code: deptQuery.data.code || '',
         description: deptQuery.data.description || '',
-        managerId: deptQuery.data.managerId || deptQuery.data.manager?.id || '',
+        location: deptQuery.data.location || '',
+        manager: deptQuery.data.managerId || deptQuery.data.manager?.id || deptQuery.data.manager?._id || '',
       })
     }
   }, [deptQuery.data, reset])
+
+  const canAssignManager = hasPermission(PERMISSIONS.DEPARTMENT_ASSIGN_MANAGER)
 
   const updateMutation = useMutation({
     mutationFn: async (values: DepartmentValues) => {
@@ -89,9 +95,10 @@ export function DepartmentDetailsPage() {
         name: values.name,
         code: values.code,
         description: values.description,
+        location: values.location,
       })
-      if (values.managerId) {
-        await departmentService.assignManager(id, { managerId: values.managerId })
+      if (canAssignManager) {
+        await departmentService.assignManager(id, { manager: values.manager || null })
       }
       return updated
     },
@@ -122,10 +129,10 @@ export function DepartmentDetailsPage() {
           { label: dept.name },
         ]}
         actions={
-          <PermissionGuard permission={PERMISSIONS.DEPARTMENTS_UPDATE}>
+          <PermissionGuard permission={PERMISSIONS.DEPARTMENT_UPDATE}>
             <Button onClick={() => setEditOpen(true)}>
               <Edit3 className="h-4 w-4" />
-              Edit &amp; Assign Manager
+              Edit Department
             </Button>
           </PermissionGuard>
         }
@@ -134,21 +141,39 @@ export function DepartmentDetailsPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           title="Employees"
-          value={stats?.employeeCount ?? employeesQuery.data?.pagination.total ?? dept.employeeCount ?? 0}
+          value={
+            stats?.employees?.total ??
+            dept.stats?.employees ??
+            employeesQuery.data?.pagination.total ??
+            dept.employeeCount ??
+            0
+          }
           icon={<Users className="h-5 w-5" />}
         />
         <StatCard
           title="Projects"
-          value={stats?.projectCount ?? projectsQuery.data?.pagination.total ?? dept.projectCount ?? 0}
+          value={
+            stats?.projects?.total ??
+            dept.stats?.projects ??
+            projectsQuery.data?.pagination.total ??
+            dept.projectCount ??
+            0
+          }
           icon={<FolderKanban className="h-5 w-5" />}
         />
         <StatCard
           title="Completed Tasks"
-          value={stats?.completedTasks ?? '—'}
+          value={stats?.tasks?.byStatus?.done ?? 0}
+          subtitle={
+            typeof stats?.tasks?.completionRate === 'number'
+              ? `${stats.tasks.completionRate}% completion`
+              : undefined
+          }
         />
         <StatCard
           title="Manager"
           value={dept.manager?.name || 'Unassigned'}
+          subtitle={dept.location || undefined}
         />
       </div>
 
@@ -186,7 +211,7 @@ export function DepartmentDetailsPage() {
                         >
                           {emp.name}
                         </Link>
-                        <p className="text-xs text-slate-500">{emp.role}</p>
+                        <p className="text-xs text-slate-500">{getRoleLabel(emp.role)}</p>
                       </div>
                     </div>
                     <StatusBadge status={emp.status || 'active'} />
@@ -231,22 +256,27 @@ export function DepartmentDetailsPage() {
 
       <FormDialog open={editOpen} onClose={() => setEditOpen(false)} title="Edit Department">
         <form onSubmit={handleSubmit((v) => updateMutation.mutate(v))} className="space-y-4">
-          <Input label="Department Name" error={errors.name?.message} {...register('name')} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input label="Code" {...register('code')} />
-            <Select
-              label="Manager"
-              placeholder="Unassigned"
-              options={(usersQuery.data?.items ?? []).map((u) => ({
-                label: u.name,
-                value: u.id,
-              }))}
-              {...register('managerId')}
-            />
+            <Input label="Department Name" error={errors.name?.message} {...register('name')} />
+            <Input label="Code" error={errors.code?.message} {...register('code')} />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input label="Location" {...register('location')} />
+            {canAssignManager && (
+              <Select
+                label="Manager"
+                placeholder="Unassigned"
+                options={(usersQuery.data?.items ?? []).map((u) => ({
+                  label: u.name,
+                  value: u.id,
+                }))}
+                {...register('manager')}
+              />
+            )}
           </div>
           <Textarea label="Description" {...register('description')} />
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setEditOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" isLoading={updateMutation.isPending}>

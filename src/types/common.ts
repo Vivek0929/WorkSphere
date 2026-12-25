@@ -3,6 +3,8 @@ export interface PaginationMeta {
   limit: number
   total: number
   totalPages: number
+  unreadCount?: number
+  overdueCount?: number
 }
 
 export interface PaginatedResult<T> {
@@ -19,14 +21,21 @@ export interface ListQueryParams {
   status?: string
   priority?: string
   role?: string
-  departmentId?: string
-  projectId?: string
+  department?: string
+  project?: string
+  assignee?: string
+  manager?: string
+  user?: string
+  category?: string
+  visibility?: string
+  triggerType?: string
   organizationId?: string
-  userId?: string
-  fileType?: string
   startDate?: string
   endDate?: string
-  unreadOnly?: boolean
+  isRead?: boolean | string
+  format?: 'json' | 'csv'
+  level?: 'app' | 'error' | 'emails'
+  lines?: number
   [key: string]: string | number | boolean | undefined
 }
 

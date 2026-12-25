@@ -24,20 +24,32 @@ export function RegisterPage() {
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
+    defaultValues: {
+      mode: 'create_org',
+    },
     mode: 'onTouched',
   })
+
+  const mode = watch('mode')
 
   const onSubmit = async (values: RegisterFormValues) => {
     setServerError(null)
     try {
       const res = await registerAccount({
-        name: values.name,
+        firstName: values.firstName,
+        lastName: values.lastName,
         email: values.email,
         password: values.password,
-        organizationName: values.organizationName || undefined,
+        organizationName:
+          values.mode === 'create_org' ? values.organizationName || undefined : undefined,
+        organizationSlug:
+          values.mode === 'join_org' ? values.organizationSlug || undefined : undefined,
+        phone: values.phone || undefined,
+        designation: values.designation || undefined,
       })
       toast.success('Account created', res.message || 'Welcome to WorkSphere.')
       if (res.user) {
@@ -53,7 +65,7 @@ export function RegisterPage() {
   return (
     <AuthShell
       title="Create your account"
-      subtitle="Get started with WorkSphere Enterprise"
+      subtitle="Create a new organization workspace or join an existing one"
     >
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
         {serverError && (
@@ -62,37 +74,89 @@ export function RegisterPage() {
           </div>
         )}
 
-        <Input
-          label="Full Name"
-          autoComplete="name"
-          placeholder="Jane Doe"
-          error={errors.name?.message}
-          {...register('name')}
-        />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Input
+            label="First Name"
+            autoComplete="given-name"
+            placeholder="Jane"
+            error={errors.firstName?.message}
+            {...register('firstName')}
+          />
+          <Input
+            label="Last Name"
+            autoComplete="family-name"
+            placeholder="Doe"
+            error={errors.lastName?.message}
+            {...register('lastName')}
+          />
+        </div>
 
         <Input
           label="Work Email"
           type="email"
           autoComplete="email"
+          autoCapitalize="none"
+          spellCheck={false}
           placeholder="jane@company.com"
           error={errors.email?.message}
           {...register('email')}
         />
 
-        <Input
-          label="Organization Name (optional)"
-          autoComplete="organization"
-          placeholder="Acme Corp"
-          error={errors.organizationName?.message}
-          {...register('organizationName')}
-        />
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium text-slate-700">Workspace Setup</legend>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
+              <input type="radio" value="create_org" {...register('mode')} />
+              <span>Create Organization</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
+              <input type="radio" value="join_org" {...register('mode')} />
+              <span>Join Existing</span>
+            </label>
+          </div>
+        </fieldset>
+
+        {mode === 'create_org' ? (
+          <Input
+            label="Organization Name"
+            autoComplete="organization"
+            placeholder="Acme Corp"
+            error={errors.organizationName?.message}
+            {...register('organizationName')}
+          />
+        ) : (
+          <Input
+            label="Organization Slug"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="acme-corp"
+            hint="Requires self-registration enabled on the target organization."
+            error={errors.organizationName?.message || errors.organizationSlug?.message}
+            {...register('organizationSlug')}
+          />
+        )}
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Input
+            label="Designation (optional)"
+            placeholder="Operations Lead"
+            {...register('designation')}
+          />
+          <Input
+            label="Phone (optional)"
+            type="tel"
+            autoComplete="tel"
+            placeholder="+1 555 0100"
+            {...register('phone')}
+          />
+        </div>
 
         <div className="relative">
           <Input
             label="Password"
             type={showPassword ? 'text' : 'password'}
             autoComplete="new-password"
-            placeholder="Minimum 8 chars, 1 uppercase, 1 number"
+            placeholder="Min 8 chars with letter & number"
             error={errors.password?.message}
             className="pr-10"
             {...register('password')}
@@ -100,6 +164,7 @@ export function RegisterPage() {
           <button
             type="button"
             onClick={() => setShowPassword((prev) => !prev)}
+            aria-pressed={showPassword}
             aria-label={showPassword ? 'Hide password' : 'Show password'}
             className="absolute top-[30px] right-2.5 rounded p-1 text-slate-400 hover:text-slate-600"
           >
