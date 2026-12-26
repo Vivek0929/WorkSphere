@@ -10,6 +10,7 @@ import {
   YAxis,
 } from 'recharts'
 import {
+  AlertTriangle,
   CalendarCheck2,
   CheckSquare,
   Clock,
@@ -38,6 +39,7 @@ import { ActivityTimeline } from '@/components/common/ActivityTimeline'
 import { EmptyState, ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
 import { formatDate, formatDurationHours } from '@/utils/format'
 import { normalizeApiError } from '@/utils/apiError'
+import { findPreviousOpenRecord, getRecordDateKey, isOpenRecord } from '@/utils/attendance'
 
 export function DashboardPage() {
   const { user, hasPermission } = useAuth()
@@ -81,6 +83,13 @@ export function DashboardPage() {
     retry: false,
   })
 
+  const todayAttendanceQuery = useQuery({
+    queryKey: ['attendance', 'today'],
+    queryFn: () => attendanceService.getTodayAttendance(),
+    enabled: hasPermission(PERMISSIONS.ATTENDANCE_CHECKIN),
+    retry: false,
+  })
+
   const activityQuery = useQuery({
     queryKey: ['activity-logs', 'dashboard'],
     queryFn: () => activityLogService.getActivityLogs({ limit: 6 }),
@@ -100,6 +109,7 @@ export function DashboardPage() {
     onSuccess: () => {
       toast.success('Checked in', 'Your attendance check-in has been recorded.')
       queryClient.invalidateQueries({ queryKey: ['attendance'] })
+      queryClient.invalidateQueries({ queryKey: ['attendance', 'today'] })
       queryClient.invalidateQueries({ queryKey: ['analytics', 'dashboard'] })
     },
     onError: (err) => toast.error('Check-in failed', normalizeApiError(err).message),
@@ -110,6 +120,7 @@ export function DashboardPage() {
     onSuccess: () => {
       toast.success('Checked out', 'Your attendance check-out has been recorded.')
       queryClient.invalidateQueries({ queryKey: ['attendance'] })
+      queryClient.invalidateQueries({ queryKey: ['attendance', 'today'] })
       queryClient.invalidateQueries({ queryKey: ['analytics', 'dashboard'] })
     },
     onError: (err) => toast.error('Check-out failed', normalizeApiError(err).message),
@@ -123,8 +134,10 @@ export function DashboardPage() {
       }))
     : []
 
-  const latestAttendance = myAttendanceQuery.data?.items?.[0]
-  const isCheckedInToday = Boolean(latestAttendance?.checkIn && !latestAttendance?.checkOut)
+  const recentAttendance = myAttendanceQuery.data?.items ?? []
+  const latestAttendance = todayAttendanceQuery.data ?? null
+  const isCheckedInToday = isOpenRecord(latestAttendance)
+  const previousOpenRecord = findPreviousOpenRecord(recentAttendance)
 
   const roleSubtitle: Record<string, string> = {
     [ROLES.SUPER_ADMIN]: 'Platform-wide operations, organizations, and system health overview.',
@@ -152,7 +165,7 @@ export function DashboardPage() {
                 size="sm"
                 onClick={() => checkInMutation.mutate()}
                 isLoading={checkInMutation.isPending}
-                disabled={isCheckedInToday || checkOutMutation.isPending}
+                disabled={isCheckedInToday || todayAttendanceQuery.isLoading || checkOutMutation.isPending}
               >
                 <Clock className="h-4 w-4 text-emerald-600" />
                 Check In
@@ -171,6 +184,19 @@ export function DashboardPage() {
           ) : undefined
         }
       />
+
+      {previousOpenRecord && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <p>
+            You didn&apos;t check out on {getRecordDateKey(previousOpenRecord) || 'a previous day'}. Ask HR
+            to regularize it.
+          </p>
+        </div>
+      )}
 
       {canAnalytics && dashboardQuery.isLoading ? (
         <LoadingSpinner label="Loading dashboard metrics..." />
@@ -247,9 +273,11 @@ export function DashboardPage() {
               title="Latest Attendance"
               value={isCheckedInToday ? 'Checked In' : latestAttendance?.status || 'Not checked in'}
               subtitle={
-                latestAttendance
-                  ? formatDurationHours(undefined, latestAttendance.workedMinutes)
-                  : 'Check in to start tracking'
+                latestAttendance?.checkIn
+                  ? `Since ${formatDate(latestAttendance.checkIn)}`
+                  : latestAttendance
+                    ? formatDurationHours(undefined, latestAttendance.workedMinutes)
+                    : 'Check in to start tracking'
               }
               icon={<Clock className="h-5 w-5" />}
             />

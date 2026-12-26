@@ -6,6 +6,7 @@ import { documentService } from '@/services/document.service'
 import { projectService } from '@/services/project.service'
 import { PERMISSIONS } from '@/constants/permissions'
 import { DOCUMENT_CATEGORIES, DOCUMENT_VISIBILITIES } from '@/constants/roles'
+import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import { useDebounce } from '@/hooks/useDebounce'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -21,12 +22,16 @@ import { Input, Select, Textarea } from '@/components/ui/Input'
 import type { DocumentItem } from '@/types/models'
 import { formatDate, formatFileSize } from '@/utils/format'
 import { normalizeApiError } from '@/utils/apiError'
+import { FormErrorAlert } from '@/components/common/FormErrorAlert'
 
 export function DocumentsListPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const toast = useToast()
   const queryClient = useQueryClient()
+  const { hasPermission } = useAuth()
+  const canReadProjects = hasPermission(PERMISSIONS.PROJECT_READ)
+  const [uploadError, setUploadError] = useState<string | null>(null)
 
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(10)
@@ -72,6 +77,7 @@ export function DocumentsListPage() {
   const projectsQuery = useQuery({
     queryKey: ['projects', 'options'],
     queryFn: () => projectService.getProjects({ limit: 100 }),
+    enabled: canReadProjects,
     retry: false,
   })
 
@@ -98,10 +104,13 @@ export function DocumentsListPage() {
       setTitle('')
       setDescription('')
       setProgress(0)
+      setUploadError(null)
     },
     onError: (err) => {
       setProgress(0)
-      toast.error('Upload failed', normalizeApiError(err).message)
+      const message = normalizeApiError(err).message
+      setUploadError(message)
+      toast.error('Upload failed', message)
     },
   })
 
@@ -209,7 +218,12 @@ export function DocumentsListPage() {
         breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Documents' }]}
         actions={
           <PermissionGuard permission={PERMISSIONS.DOCUMENT_UPLOAD}>
-            <Button onClick={() => setUploadOpen(true)}>
+            <Button
+              onClick={() => {
+                setUploadError(null)
+                setUploadOpen(true)
+              }}
+            >
               <Upload className="h-4 w-4" />
               Upload Document
             </Button>
@@ -227,18 +241,20 @@ export function DocumentsListPage() {
           placeholder="Search documents..."
         />
         <div className="flex flex-wrap items-center gap-3">
-          <FilterDropdown
-            label="Project"
-            value={projectId}
-            onChange={(v) => {
-              setProjectId(v)
-              setPage(1)
-            }}
-            options={(projectsQuery.data?.items ?? []).map((p) => ({
-              label: p.name,
-              value: p.id,
-            }))}
-          />
+          {canReadProjects && (
+            <FilterDropdown
+              label="Project"
+              value={projectId}
+              onChange={(v) => {
+                setProjectId(v)
+                setPage(1)
+              }}
+              options={(projectsQuery.data?.items ?? []).map((p) => ({
+                label: p.name,
+                value: p.id,
+              }))}
+            />
+          )}
           <FilterDropdown
             label="Category"
             value={category}
@@ -312,9 +328,13 @@ export function DocumentsListPage() {
           }}
           className="space-y-4"
         >
+          <FormErrorAlert message={uploadError} />
           <FileUploader
             file={file}
-            onFileSelect={setFile}
+            onFileSelect={(f) => {
+              setFile(f)
+              setUploadError(null)
+            }}
             progress={progress}
             label="Click or drag a file to upload (max 10 MB)"
           />
@@ -345,16 +365,18 @@ export function DocumentsListPage() {
               }))}
             />
           </div>
-          <Select
-            label="Project (optional)"
-            placeholder="General Library"
-            value={uploadProjectId}
-            onChange={(e) => setUploadProjectId(e.target.value)}
-            options={(projectsQuery.data?.items ?? []).map((p) => ({
-              label: p.name,
-              value: p.id,
-            }))}
-          />
+          {canReadProjects && (
+            <Select
+              label="Project (optional)"
+              placeholder="General Library"
+              value={uploadProjectId}
+              onChange={(e) => setUploadProjectId(e.target.value)}
+              options={(projectsQuery.data?.items ?? []).map((p) => ({
+                label: p.name,
+                value: p.id,
+              }))}
+            />
+          )}
           <Textarea
             label="Description"
             value={description}

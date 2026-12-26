@@ -10,6 +10,7 @@ import { departmentService } from '@/services/department.service'
 import { employeeCreateSchema } from '@/schemas/domain.schema'
 import { ALL_ROLES, ROLES, getRoleLabel } from '@/constants/roles'
 import { PERMISSIONS } from '@/constants/permissions'
+import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import { useDebounce } from '@/hooks/useDebounce'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -25,6 +26,8 @@ import { Button } from '@/components/ui/Button'
 import { Input, Select } from '@/components/ui/Input'
 import type { User } from '@/types/models'
 import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
+import { FormErrorAlert } from '@/components/common/FormErrorAlert'
 
 type EmployeeValues = z.infer<typeof employeeCreateSchema>
 
@@ -32,6 +35,9 @@ export function EmployeesListPage() {
   const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
+  const { hasPermission } = useAuth()
+  const canReadDepartments = hasPermission(PERMISSIONS.DEPARTMENT_READ)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(10)
@@ -66,6 +72,7 @@ export function EmployeesListPage() {
   const departmentsQuery = useQuery({
     queryKey: ['departments', 'options'],
     queryFn: () => departmentService.getDepartments({ limit: 100 }),
+    enabled: canReadDepartments,
     retry: false,
   })
 
@@ -73,6 +80,7 @@ export function EmployeesListPage() {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<EmployeeValues>({
     resolver: zodResolver(employeeCreateSchema),
@@ -97,9 +105,25 @@ export function EmployeesListPage() {
       toast.success('Employee added', `${created.name} has been added to the directory.`)
       queryClient.invalidateQueries({ queryKey: ['users'] })
       setCreateOpen(false)
+      setFormError(null)
       reset({ role: ROLES.EMPLOYEE, status: 'active' })
     },
-    onError: (err) => toast.error('Creation failed', normalizeApiError(err).message),
+    onError: (err) => {
+      const result = applyServerErrors(err, setError, [
+        'firstName',
+        'lastName',
+        'email',
+        'password',
+        'role',
+        'department',
+        'designation',
+        'employeeId',
+        'phone',
+        'status',
+      ])
+      setFormError(result.messages.length > 0 ? result.messages.join(' ') : null)
+      toast.error('Creation failed', normalizeApiError(err).message)
+    },
   })
 
   const statusMutation = useMutation({
@@ -239,7 +263,12 @@ export function EmployeesListPage() {
         breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Employees' }]}
         actions={
           <PermissionGuard permission={PERMISSIONS.USER_CREATE}>
-            <Button onClick={() => setCreateOpen(true)}>
+            <Button
+              onClick={() => {
+                setFormError(null)
+                setCreateOpen(true)
+              }}
+            >
               <Plus className="h-4 w-4" />
               Add Employee
             </Button>
@@ -317,6 +346,7 @@ export function EmployeesListPage() {
         description="Create a new user account and assign role and department."
       >
         <form onSubmit={handleSubmit((v) => createMutation.mutate(v))} className="space-y-4">
+          <FormErrorAlert message={formError} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input label="First Name" error={errors.firstName?.message} {...register('firstName')} />
             <Input label="Last Name" error={errors.lastName?.message} {...register('lastName')} />
@@ -336,15 +366,18 @@ export function EmployeesListPage() {
               error={errors.role?.message}
               {...register('role')}
             />
-            <Select
-              label="Department"
-              placeholder="Unassigned"
-              options={(departmentsQuery.data?.items ?? []).map((d) => ({
-                label: d.name,
-                value: d.id,
-              }))}
-              {...register('department')}
-            />
+            {canReadDepartments && (
+              <Select
+                label="Department"
+                placeholder="Unassigned"
+                error={errors.department?.message}
+                options={(departmentsQuery.data?.items ?? []).map((d) => ({
+                  label: d.name,
+                  value: d.id,
+                }))}
+                {...register('department')}
+              />
+            )}
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Input label="Employee ID" placeholder="EMP-001" {...register('employeeId')} />

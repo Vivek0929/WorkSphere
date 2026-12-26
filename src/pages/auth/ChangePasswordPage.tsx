@@ -9,7 +9,7 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
 
 type FormValues = z.infer<typeof changePasswordSchema>
 
@@ -21,6 +21,7 @@ export function ChangePasswordPage() {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(changePasswordSchema),
@@ -37,7 +38,12 @@ export function ChangePasswordPage() {
       toast.success('Password updated', res.message || 'Your password has been changed.')
       reset()
     } catch (err) {
-      setServerError(normalizeApiError(err).message)
+      const result = applyServerErrors(err, setError, [
+        'currentPassword',
+        'newPassword',
+        'confirmPassword',
+      ])
+      setServerError(result.messages.length > 0 ? result.messages.join(' ') : null)
     }
   }
 

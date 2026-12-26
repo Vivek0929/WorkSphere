@@ -76,7 +76,7 @@ export function AppHeader({ onOpenMobileNav }: { onOpenMobileNav: () => void }) 
     queryFn: () => notificationService.getUnreadNotifications({ limit: 6 }),
     refetchInterval: 30000,
     retry: false,
-    enabled: hasPermission(PERMISSIONS.NOTIFICATION_READ),
+    enabled: hasPermission(PERMISSIONS.NOTIFICATION_READ) && Boolean(activeOrganizationId),
   })
 
   const markReadMutation = useMutation({

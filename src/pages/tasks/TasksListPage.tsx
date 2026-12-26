@@ -33,6 +33,8 @@ import { ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
 import type { Task } from '@/types/models'
 import { formatDate } from '@/utils/format'
 import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
+import { FormErrorAlert } from '@/components/common/FormErrorAlert'
 
 type TaskValues = z.infer<typeof taskSchema>
 
@@ -42,6 +44,9 @@ export function TasksListPage() {
   const { user, hasPermission } = useAuth()
   const toast = useToast()
   const queryClient = useQueryClient()
+  const canReadProjects = hasPermission(PERMISSIONS.PROJECT_READ)
+  const canReadUsers = hasPermission(PERMISSIONS.USER_READ)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table')
   const [scope, setScope] = useState<'all' | 'mine'>('all')
@@ -98,12 +103,14 @@ export function TasksListPage() {
   const projectsQuery = useQuery({
     queryKey: ['projects', 'options'],
     queryFn: () => projectService.getProjects({ limit: 100 }),
+    enabled: canReadProjects,
     retry: false,
   })
 
   const usersQuery = useQuery({
     queryKey: ['users', 'options'],
     queryFn: () => userService.getUsers({ limit: 100 }),
+    enabled: canReadUsers,
     retry: false,
   })
 
@@ -146,9 +153,24 @@ export function TasksListPage() {
       toast.success('Task created', created.title)
       queryClient.invalidateQueries({ queryKey: ['tasks'] })
       setCreateOpen(false)
+      setFormError(null)
       reset({ status: 'todo', priority: 'medium', project: projectFilter })
     },
-    onError: (err) => toast.error('Creation failed', normalizeApiError(err).message),
+    onError: (err) => {
+      const result = applyServerErrors(err, setError, [
+        'title',
+        'description',
+        'status',
+        'priority',
+        'project',
+        'assignee',
+        'dueDate',
+        'estimatedHours',
+        'loggedHours',
+      ])
+      setFormError(result.messages.length > 0 ? result.messages.join(' ') : null)
+      toast.error('Creation failed', normalizeApiError(err).message)
+    },
   })
 
   const statusMutation = useMutation({
@@ -311,10 +333,17 @@ export function TasksListPage() {
             </div>
 
             <PermissionGuard permission={PERMISSIONS.TASK_CREATE}>
-              <Button onClick={() => setCreateOpen(true)}>
-                <Plus className="h-4 w-4" />
-                New Task
-              </Button>
+              {canReadProjects && (
+                <Button
+                  onClick={() => {
+                    setFormError(null)
+                    setCreateOpen(true)
+                  }}
+                >
+                  <Plus className="h-4 w-4" />
+                  New Task
+                </Button>
+              )}
             </PermissionGuard>
           </div>
         }
@@ -330,18 +359,20 @@ export function TasksListPage() {
           placeholder="Search tasks..."
         />
         <div className="flex flex-wrap items-center gap-3">
-          <FilterDropdown
-            label="Project"
-            value={projectFilter}
-            onChange={(v) => {
-              setProjectFilter(v)
-              setPage(1)
-            }}
-            options={(projectsQuery.data?.items ?? []).map((p) => ({
-              label: p.name,
-              value: p.id,
-            }))}
-          />
+          {canReadProjects && (
+            <FilterDropdown
+              label="Project"
+              value={projectFilter}
+              onChange={(v) => {
+                setProjectFilter(v)
+                setPage(1)
+              }}
+              options={(projectsQuery.data?.items ?? []).map((p) => ({
+                label: p.name,
+                value: p.id,
+              }))}
+            />
+          )}
           <FilterDropdown
             label="Status"
             value={status}
@@ -468,6 +499,7 @@ export function TasksListPage() {
 
       <FormDialog open={createOpen} onClose={() => setCreateOpen(false)} title="Create Task" size="lg">
         <form onSubmit={handleSubmit((v) => createMutation.mutate(v))} className="space-y-4">
+          <FormErrorAlert message={formError} />
           <Input label="Task Title" error={errors.title?.message} {...register('title')} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
@@ -480,15 +512,18 @@ export function TasksListPage() {
               }))}
               {...register('project')}
             />
-            <Select
-              label="Assignee"
-              placeholder="Unassigned"
-              options={(usersQuery.data?.items ?? []).map((u) => ({
-                label: u.name,
-                value: u.id,
-              }))}
-              {...register('assignee')}
-            />
+            {canReadUsers && (
+              <Select
+                label="Assignee"
+                placeholder="Unassigned"
+                error={errors.assignee?.message}
+                options={(usersQuery.data?.items ?? []).map((u) => ({
+                  label: u.name,
+                  value: u.id,
+                }))}
+                {...register('assignee')}
+              />
+            )}
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Select

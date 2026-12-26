@@ -15,6 +15,7 @@ import {
   TASK_STATUS_LABELS,
 } from '@/constants/roles'
 import { PERMISSIONS } from '@/constants/permissions'
+import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
@@ -27,6 +28,8 @@ import { PermissionGuard } from '@/components/guards/PermissionGuard'
 import { EmptyState, ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
 import { formatDate, formatDateTime } from '@/utils/format'
 import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
+import { FormErrorAlert } from '@/components/common/FormErrorAlert'
 
 type TaskValues = z.infer<typeof taskSchema>
 
@@ -34,6 +37,9 @@ export function TaskDetailsPage() {
   const { id = '' } = useParams()
   const toast = useToast()
   const queryClient = useQueryClient()
+  const { hasPermission } = useAuth()
+  const canReadUsers = hasPermission(PERMISSIONS.USER_READ)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const [editOpen, setEditOpen] = useState(false)
   const [commentText, setCommentText] = useState('')
@@ -61,6 +67,7 @@ export function TaskDetailsPage() {
   const usersQuery = useQuery({
     queryKey: ['users', 'options'],
     queryFn: () => userService.getUsers({ limit: 100 }),
+    enabled: canReadUsers,
     retry: false,
   })
 
@@ -68,6 +75,7 @@ export function TaskDetailsPage() {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<TaskValues>({
     resolver: zodResolver(taskSchema),
@@ -110,8 +118,22 @@ export function TaskDetailsPage() {
       toast.success('Task updated')
       queryClient.invalidateQueries({ queryKey: ['tasks', id] })
       setEditOpen(false)
+      setFormError(null)
     },
-    onError: (err) => toast.error('Update failed', normalizeApiError(err).message),
+    onError: (err) => {
+      const result = applyServerErrors(err, setError, [
+        'title',
+        'description',
+        'status',
+        'priority',
+        'assignee',
+        'dueDate',
+        'estimatedHours',
+        'loggedHours',
+      ])
+      setFormError(result.messages.length > 0 ? result.messages.join(' ') : null)
+      toast.error('Update failed', normalizeApiError(err).message)
+    },
   })
 
   const statusMutation = useMutation({
@@ -187,7 +209,12 @@ export function TaskDetailsPage() {
         ]}
         actions={
           <PermissionGuard permission={PERMISSIONS.TASK_UPDATE}>
-            <Button onClick={() => setEditOpen(true)}>
+            <Button
+              onClick={() => {
+                setFormError(null)
+                setEditOpen(true)
+              }}
+            >
               <Edit3 className="h-4 w-4" />
               Edit Task
             </Button>
@@ -367,15 +394,19 @@ export function TaskDetailsPage() {
                 permission={PERMISSIONS.TASK_ASSIGN}
                 fallback={<p className="font-medium">{task.assignee?.name || 'Unassigned'}</p>}
               >
-                <Select
-                  value={task.assignee?.id || task.assignee?._id || ''}
-                  placeholder="Unassigned"
-                  onChange={(e) => assignMutation.mutate(e.target.value || null)}
-                  options={(usersQuery.data?.items ?? []).map((u) => ({
-                    label: u.name,
-                    value: u.id,
-                  }))}
-                />
+                {canReadUsers ? (
+                  <Select
+                    value={task.assignee?.id || task.assignee?._id || ''}
+                    placeholder="Unassigned"
+                    onChange={(e) => assignMutation.mutate(e.target.value || null)}
+                    options={(usersQuery.data?.items ?? []).map((u) => ({
+                      label: u.name,
+                      value: u.id,
+                    }))}
+                  />
+                ) : (
+                  <p className="font-medium">{task.assignee?.name || 'Unassigned'}</p>
+                )}
               </PermissionGuard>
             </div>
 
@@ -405,6 +436,7 @@ export function TaskDetailsPage() {
 
       <FormDialog open={editOpen} onClose={() => setEditOpen(false)} title="Edit Task">
         <form onSubmit={handleSubmit((v) => updateMutation.mutate(v))} className="space-y-4">
+          <FormErrorAlert message={formError} />
           <Input label="Title" error={errors.title?.message} {...register('title')} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select

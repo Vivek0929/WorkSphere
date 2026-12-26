@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
 import { formatDateTime } from '@/utils/format'
+import { normalizeApiError } from '@/utils/apiError'
 
 function resolveResourceLink(relatedModel?: string | null, relatedId?: string | null): string | null {
   if (!relatedModel || !relatedId) return null
@@ -40,6 +41,7 @@ export function NotificationDetailsPage() {
       toast.success('Marked as read')
       queryClient.invalidateQueries({ queryKey: ['notifications'] })
     },
+    onError: (err) => toast.error('Action failed', normalizeApiError(err).message),
   })
 
   const deleteMutation = useMutation({
@@ -49,6 +51,7 @@ export function NotificationDetailsPage() {
       queryClient.invalidateQueries({ queryKey: ['notifications'] })
       navigate('/notifications', { replace: true })
     },
+    onError: (err) => toast.error('Delete failed', normalizeApiError(err).message),
   })
 
   if (query.isLoading) return <LoadingSpinner />

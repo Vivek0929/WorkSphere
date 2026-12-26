@@ -5,6 +5,7 @@ import { reportService, type ReportType } from '@/services/report.service'
 import { departmentService } from '@/services/department.service'
 import { projectService } from '@/services/project.service'
 import { PERMISSIONS } from '@/constants/permissions'
+import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import { PageHeader } from '@/components/common/PageHeader'
 import { DateRangePicker } from '@/components/common/DateRangePicker'
@@ -19,6 +20,9 @@ import { normalizeApiError } from '@/utils/apiError'
 
 export function ReportsPage() {
   const toast = useToast()
+  const { hasPermission } = useAuth()
+  const canReadDepartments = hasPermission(PERMISSIONS.DEPARTMENT_READ)
+  const canReadProjects = hasPermission(PERMISSIONS.PROJECT_READ)
   const [activeTab, setActiveTab] = useState<ReportType>('employees')
   const [page, setPage] = useState(1)
   const [startDate, setStartDate] = useState('')
@@ -30,12 +34,14 @@ export function ReportsPage() {
   const departmentsQuery = useQuery({
     queryKey: ['departments', 'options'],
     queryFn: () => departmentService.getDepartments({ limit: 100 }),
+    enabled: canReadDepartments,
     retry: false,
   })
 
   const projectsQuery = useQuery({
     queryKey: ['projects', 'options'],
     queryFn: () => projectService.getProjects({ limit: 100 }),
+    enabled: canReadProjects,
     retry: false,
   })
 
@@ -151,19 +157,21 @@ export function ReportsPage() {
               setPage(1)
             }}
           />
-          <FilterDropdown
-            label="Department"
-            value={department}
-            onChange={(v) => {
-              setDepartment(v)
-              setPage(1)
-            }}
-            options={(departmentsQuery.data?.items ?? []).map((d) => ({
-              label: d.name,
-              value: d.id,
-            }))}
-          />
-          {activeTab === 'tasks' && (
+          {canReadDepartments && (
+            <FilterDropdown
+              label="Department"
+              value={department}
+              onChange={(v) => {
+                setDepartment(v)
+                setPage(1)
+              }}
+              options={(departmentsQuery.data?.items ?? []).map((d) => ({
+                label: d.name,
+                value: d.id,
+              }))}
+            />
+          )}
+          {activeTab === 'tasks' && canReadProjects && (
             <FilterDropdown
               label="Project"
               value={project}

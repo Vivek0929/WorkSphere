@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { eachDayOfInterval, endOfMonth, format, startOfMonth } from 'date-fns'
-import { CalendarCheck2, Clock, Edit3 } from 'lucide-react'
+import { AlertTriangle, CalendarCheck2, Clock, Edit3 } from 'lucide-react'
 import { attendanceService } from '@/services/attendance.service'
 import { userService } from '@/services/user.service'
 import { PERMISSIONS } from '@/constants/permissions'
@@ -24,6 +24,7 @@ import { ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
 import type { AttendanceRecord } from '@/types/models'
 import { formatDate, formatDateTime, formatDurationHours } from '@/utils/format'
 import { normalizeApiError } from '@/utils/apiError'
+import { findPreviousOpenRecord, getRecordDateKey, isOpenRecord } from '@/utils/attendance'
 
 export function AttendancePage() {
   const { hasPermission } = useAuth()
@@ -32,6 +33,8 @@ export function AttendancePage() {
 
   const canReadAll = hasPermission(PERMISSIONS.ATTENDANCE_READ)
   const canReports = hasPermission(PERMISSIONS.ATTENDANCE_REPORT)
+  const canCheckIn = hasPermission(PERMISSIONS.ATTENDANCE_CHECKIN)
+  const canReadUsers = hasPermission(PERMISSIONS.USER_READ)
 
   const [activeTab, setActiveTab] = useState<'my' | 'all' | 'calendar' | 'reports'>('my')
   const [page, setPage] = useState(1)
@@ -80,10 +83,17 @@ export function AttendancePage() {
     enabled: canReports && activeTab === 'reports',
   })
 
+  const todayQuery = useQuery({
+    queryKey: ['attendance', 'today'],
+    queryFn: () => attendanceService.getTodayAttendance(),
+    enabled: canCheckIn,
+    retry: false,
+  })
+
   const usersQuery = useQuery({
     queryKey: ['users', 'options'],
     queryFn: () => userService.getUsers({ limit: 100 }),
-    enabled: canReadAll,
+    enabled: canReadAll && canReadUsers,
     retry: false,
   })
 
@@ -92,6 +102,7 @@ export function AttendancePage() {
     onSuccess: () => {
       toast.success('Checked in successfully')
       queryClient.invalidateQueries({ queryKey: ['attendance'] })
+      queryClient.invalidateQueries({ queryKey: ['attendance', 'today'] })
     },
     onError: (err) => toast.error('Check-in failed', normalizeApiError(err).message),
   })
@@ -101,6 +112,7 @@ export function AttendancePage() {
     onSuccess: () => {
       toast.success('Checked out successfully')
       queryClient.invalidateQueries({ queryKey: ['attendance'] })
+      queryClient.invalidateQueries({ queryKey: ['attendance', 'today'] })
     },
     onError: (err) => toast.error('Check-out failed', normalizeApiError(err).message),
   })
@@ -124,7 +136,9 @@ export function AttendancePage() {
 
   const myRecords = myQuery.data?.items ?? []
   const latestRecord = myRecords[0]
-  const isCheckedIn = Boolean(latestRecord?.checkIn && !latestRecord?.checkOut)
+  const todayRecord = todayQuery.data ?? null
+  const isCheckedIn = isOpenRecord(todayRecord)
+  const previousOpenRecord = findPreviousOpenRecord(myRecords)
 
   const columns: ColumnDef<AttendanceRecord>[] = [
     ...(activeTab === 'all'
@@ -210,7 +224,7 @@ export function AttendancePage() {
             <div className="flex items-center gap-2">
               <Button
                 variant="outline"
-                disabled={isCheckedIn || checkInMutation.isPending || checkOutMutation.isPending}
+                disabled={isCheckedIn || todayQuery.isLoading || checkInMutation.isPending || checkOutMutation.isPending}
                 isLoading={checkInMutation.isPending}
                 onClick={() => checkInMutation.mutate()}
               >
@@ -230,11 +244,24 @@ export function AttendancePage() {
         }
       />
 
+      {previousOpenRecord && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <p>
+            You didn&apos;t check out on {getRecordDateKey(previousOpenRecord) || 'a previous day'}. Ask HR
+            to regularize it.
+          </p>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard
           title="Current Status"
-          value={isCheckedIn ? 'Checked In' : latestRecord?.status || 'Not Checked In'}
-          subtitle={latestRecord?.checkIn ? `Since ${formatDateTime(latestRecord.checkIn)}` : undefined}
+          value={isCheckedIn ? 'Checked In' : todayRecord?.status || 'Not Checked In'}
+          subtitle={todayRecord?.checkIn ? `Since ${formatDateTime(todayRecord.checkIn)}` : undefined}
         />
         <StatCard
           title="Latest Working Hours"
@@ -272,7 +299,7 @@ export function AttendancePage() {
                 setPage(1)
               }}
             />
-            {activeTab === 'all' && (
+            {activeTab === 'all' && canReadUsers && (
               <FilterDropdown
                 label="Employee"
                 value={selectedUserId}

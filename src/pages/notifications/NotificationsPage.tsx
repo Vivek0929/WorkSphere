@@ -52,6 +52,7 @@ export function NotificationsPage() {
   const markReadMutation = useMutation({
     mutationFn: (id: string) => notificationService.markAsRead(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+    onError: (err) => toast.error('Action failed', normalizeApiError(err).message),
   })
 
   const markAllMutation = useMutation({

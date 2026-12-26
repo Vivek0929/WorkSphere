@@ -1,6 +1,7 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import { env } from '@/config/env'
 import { normalizeApiError } from '@/utils/apiError'
+import { parseBlobErrorBody } from '@/utils/blobError'
 
 const ACCESS_TOKEN_KEY = 'worksphere_access_token'
 const REFRESH_TOKEN_KEY = 'worksphere_refresh_token'
@@ -104,6 +105,9 @@ const AUTH_SKIP_REFRESH_PATHS = [
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
+    // Blob responses (downloads/exports) carry a JSON error body as a Blob.
+    await parseBlobErrorBody(error)
+
     const originalRequest = error.config as RetryableRequestConfig | undefined
     const status = error.response?.status
 
@@ -157,9 +161,14 @@ api.interceptors.response.use(
         return api(originalRequest)
       } catch (refreshError) {
         processQueue(refreshError, null)
-        clearAuthTokens()
-        unauthorizedHandler?.()
-        return Promise.reject(normalizeApiError(refreshError))
+        const normalizedRefreshError = normalizeApiError(refreshError)
+        const refreshStatus = normalizedRefreshError.status
+        // Only clear the session on an auth rejection. Network/server errors keep the token.
+        if (refreshStatus === 401 || refreshStatus === 403) {
+          clearAuthTokens()
+          unauthorizedHandler?.()
+        }
+        return Promise.reject(normalizedRefreshError)
       } finally {
         isRefreshing = false
       }

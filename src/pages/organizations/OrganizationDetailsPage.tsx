@@ -20,6 +20,8 @@ import { PermissionGuard } from '@/components/guards/PermissionGuard'
 import { ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
 import { formatDateTime } from '@/utils/format'
 import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
+import { FormErrorAlert } from '@/components/common/FormErrorAlert'
 
 type OrgFormValues = z.infer<typeof organizationSchema>
 
@@ -29,6 +31,7 @@ export function OrganizationDetailsPage() {
   const toast = useToast()
   const queryClient = useQueryClient()
   const [editOpen, setEditOpen] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const { data: org, isLoading, error, refetch } = useQuery({
     queryKey: ['organizations', id],
@@ -40,6 +43,7 @@ export function OrganizationDetailsPage() {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<OrgFormValues>({
     resolver: zodResolver(organizationSchema),
@@ -73,8 +77,24 @@ export function OrganizationDetailsPage() {
       toast.success('Organization updated')
       queryClient.invalidateQueries({ queryKey: ['organizations'] })
       setEditOpen(false)
+      setFormError(null)
     },
-    onError: (err) => toast.error('Update failed', normalizeApiError(err).message),
+    onError: (err) => {
+      const result = applyServerErrors(err, setError, [
+        'name',
+        'slug',
+        'email',
+        'phone',
+        'website',
+        'industry',
+        'address',
+        'city',
+        'country',
+        'status',
+      ])
+      setFormError(result.messages.length > 0 ? result.messages.join(' ') : null)
+      toast.error('Update failed', normalizeApiError(err).message)
+    },
   })
 
   if (isLoading) return <LoadingSpinner />
@@ -104,7 +124,12 @@ export function OrganizationDetailsPage() {
               </Link>
             </PermissionGuard>
             <PermissionGuard permission={PERMISSIONS.ORGANIZATION_UPDATE}>
-              <Button onClick={() => setEditOpen(true)}>
+              <Button
+                onClick={() => {
+                  setFormError(null)
+                  setEditOpen(true)
+                }}
+              >
                 <Edit3 className="h-4 w-4" />
                 Edit
               </Button>
@@ -162,6 +187,7 @@ export function OrganizationDetailsPage() {
 
       <FormDialog open={editOpen} onClose={() => setEditOpen(false)} title="Edit Organization">
         <form onSubmit={handleSubmit((v) => updateMutation.mutate(v))} className="space-y-4">
+          <FormErrorAlert message={formError} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input label="Name" error={errors.name?.message} {...register('name')} />
             <Input label="Slug" error={errors.slug?.message} {...register('slug')} />
