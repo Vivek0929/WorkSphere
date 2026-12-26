@@ -7,7 +7,7 @@ export interface ProjectPayload {
   name: string
   code: string
   description?: string
-  manager?: string
+  manager?: string | null
   department?: string | null
   members?: string[]
   status?: string

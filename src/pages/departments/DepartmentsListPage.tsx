@@ -9,6 +9,7 @@ import { departmentService } from '@/services/department.service'
 import { userService } from '@/services/user.service'
 import { departmentSchema } from '@/schemas/domain.schema'
 import { PERMISSIONS } from '@/constants/permissions'
+import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import { useDebounce } from '@/hooks/useDebounce'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -20,6 +21,8 @@ import { Button } from '@/components/ui/Button'
 import { Input, Select, Textarea } from '@/components/ui/Input'
 import type { Department } from '@/types/models'
 import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
+import { FormErrorAlert } from '@/components/common/FormErrorAlert'
 
 type DepartmentValues = z.infer<typeof departmentSchema>
 
@@ -27,6 +30,9 @@ export function DepartmentsListPage() {
   const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
+  const { hasPermission } = useAuth()
+  const canReadUsers = hasPermission(PERMISSIONS.USER_READ)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(10)
@@ -45,6 +51,7 @@ export function DepartmentsListPage() {
   const usersQuery = useQuery({
     queryKey: ['users', 'manager-options'],
     queryFn: () => userService.getUsers({ limit: 100 }),
+    enabled: canReadUsers,
     retry: false,
   })
 
@@ -52,6 +59,7 @@ export function DepartmentsListPage() {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<DepartmentValues>({
     resolver: zodResolver(departmentSchema),
@@ -71,9 +79,22 @@ export function DepartmentsListPage() {
       toast.success('Department created', created.name)
       queryClient.invalidateQueries({ queryKey: ['departments'] })
       setCreateOpen(false)
+      setFormError(null)
       reset()
     },
-    onError: (err) => toast.error('Creation failed', normalizeApiError(err).message),
+    onError: (err) => {
+      const result = applyServerErrors(err, setError, [
+        'name',
+        'code',
+        'description',
+        'manager',
+        'location',
+        'budget',
+        'status',
+      ])
+      setFormError(result.messages.length > 0 ? result.messages.join(' ') : null)
+      toast.error('Creation failed', normalizeApiError(err).message)
+    },
   })
 
   const deleteMutation = useMutation({
@@ -154,7 +175,12 @@ export function DepartmentsListPage() {
         breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Departments' }]}
         actions={
           <PermissionGuard permission={PERMISSIONS.DEPARTMENT_CREATE}>
-            <Button onClick={() => setCreateOpen(true)}>
+            <Button
+              onClick={() => {
+                setFormError(null)
+                setCreateOpen(true)
+              }}
+            >
               <Plus className="h-4 w-4" />
               New Department
             </Button>
@@ -202,20 +228,23 @@ export function DepartmentsListPage() {
 
       <FormDialog open={createOpen} onClose={() => setCreateOpen(false)} title="Create Department">
         <form onSubmit={handleSubmit((v) => createMutation.mutate(v))} className="space-y-4">
+          <FormErrorAlert message={formError} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input label="Department Name" error={errors.name?.message} {...register('name')} />
             <Input label="Department Code" placeholder="ENG" error={errors.code?.message} {...register('code')} />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Select
-              label="Department Manager"
-              placeholder="Select manager (optional)"
-              options={(usersQuery.data?.items ?? []).map((u) => ({
-                label: u.name,
-                value: u.id,
-              }))}
-              {...register('manager')}
-            />
+            {canReadUsers && (
+              <Select
+                label="Department Manager"
+                placeholder="Select manager (optional)"
+                options={(usersQuery.data?.items ?? []).map((u) => ({
+                  label: u.name,
+                  value: u.id,
+                }))}
+                {...register('manager')}
+              />
+            )}
             <Input label="Location" placeholder="Building A" {...register('location')} />
           </div>
           <Textarea label="Description" {...register('description')} />

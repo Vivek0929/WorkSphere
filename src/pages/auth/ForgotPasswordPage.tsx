@@ -8,7 +8,7 @@ import { forgotPasswordSchema } from '@/schemas/auth.schema'
 import { authService } from '@/services/auth.service'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
 
 type FormValues = z.infer<typeof forgotPasswordSchema>
 
@@ -19,6 +19,7 @@ export function ForgotPasswordPage() {
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(forgotPasswordSchema),
@@ -34,7 +35,8 @@ export function ForgotPasswordPage() {
         res.message || 'If an account matches that email, a password reset link has been sent.',
       )
     } catch (err) {
-      setServerError(normalizeApiError(err).message)
+      const result = applyServerErrors(err, setError, ['email', 'organizationSlug'])
+      setServerError(result.messages.length > 0 ? result.messages.join(' ') : null)
     }
   }
 

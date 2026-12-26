@@ -18,6 +18,7 @@ import {
   getRoleLabel,
 } from '@/constants/roles'
 import { PERMISSIONS } from '@/constants/permissions'
+import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import { PageHeader } from '@/components/common/PageHeader'
 import { StatCard } from '@/components/common/StatCard'
@@ -33,6 +34,8 @@ import { PermissionGuard } from '@/components/guards/PermissionGuard'
 import { EmptyState, ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
 import { formatDate, formatFileSize } from '@/utils/format'
 import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
+import { FormErrorAlert } from '@/components/common/FormErrorAlert'
 
 type ProjectValues = z.infer<typeof projectSchema>
 
@@ -40,6 +43,10 @@ export function ProjectDetailsPage() {
   const { id = '' } = useParams()
   const toast = useToast()
   const queryClient = useQueryClient()
+  const { hasPermission } = useAuth()
+  const canReadUsers = hasPermission(PERMISSIONS.USER_READ)
+  const canReadDepartments = hasPermission(PERMISSIONS.DEPARTMENT_READ)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const [activeTab, setActiveTab] = useState('overview')
   const [editOpen, setEditOpen] = useState(false)
@@ -79,12 +86,14 @@ export function ProjectDetailsPage() {
   const usersQuery = useQuery({
     queryKey: ['users', 'options'],
     queryFn: () => userService.getUsers({ limit: 100 }),
+    enabled: canReadUsers,
     retry: false,
   })
 
   const departmentsQuery = useQuery({
     queryKey: ['departments', 'options'],
     queryFn: () => departmentService.getDepartments({ limit: 100 }),
+    enabled: canReadDepartments,
     retry: false,
   })
 
@@ -92,6 +101,7 @@ export function ProjectDetailsPage() {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<ProjectValues>({
     resolver: zodResolver(projectSchema),
@@ -113,8 +123,10 @@ export function ProjectDetailsPage() {
         status: p.status,
         priority: p.priority || 'medium',
         department: deptId,
+        manager: p.manager?.id || p.manager?._id || '',
         startDate: p.startDate ? p.startDate.slice(0, 10) : '',
         endDate: p.endDate ? p.endDate.slice(0, 10) : '',
+        budget: typeof p.budget === 'number' ? p.budget : undefined,
         progress: p.progress ?? 0,
       })
     }
@@ -129,16 +141,38 @@ export function ProjectDetailsPage() {
         status: values.status,
         priority: values.priority,
         department: values.department || null,
+        manager: values.manager || null,
         startDate: values.startDate || null,
         endDate: values.endDate || null,
+        budget:
+          typeof values.budget === 'number' && !Number.isNaN(values.budget)
+            ? values.budget
+            : undefined,
         progress: typeof values.progress === 'number' && !Number.isNaN(values.progress) ? values.progress : undefined,
       }),
     onSuccess: () => {
       toast.success('Project updated')
       queryClient.invalidateQueries({ queryKey: ['projects', id] })
       setEditOpen(false)
+      setFormError(null)
     },
-    onError: (err) => toast.error('Update failed', normalizeApiError(err).message),
+    onError: (err) => {
+      const result = applyServerErrors(err, setError, [
+        'name',
+        'code',
+        'description',
+        'status',
+        'priority',
+        'department',
+        'manager',
+        'startDate',
+        'endDate',
+        'budget',
+        'progress',
+      ])
+      setFormError(result.messages.length > 0 ? result.messages.join(' ') : null)
+      toast.error('Update failed', normalizeApiError(err).message)
+    },
   })
 
   const statusMutation = useMutation({
@@ -207,7 +241,12 @@ export function ProjectDetailsPage() {
                   </option>
                 ))}
               </select>
-              <Button onClick={() => setEditOpen(true)}>
+              <Button
+                onClick={() => {
+                  setFormError(null)
+                  setEditOpen(true)
+                }}
+              >
                 <Edit3 className="h-4 w-4" />
                 Edit Project
               </Button>
@@ -337,10 +376,12 @@ export function ProjectDetailsPage() {
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle>Team Members</CardTitle>
             <PermissionGuard permission={PERMISSIONS.PROJECT_MANAGE_MEMBERS}>
-              <Button size="sm" onClick={() => setMemberModalOpen(true)}>
-                <Plus className="h-4 w-4" />
-                Add Member
-              </Button>
+              {canReadUsers && (
+                <Button size="sm" onClick={() => setMemberModalOpen(true)}>
+                  <Plus className="h-4 w-4" />
+                  Add Member
+                </Button>
+              )}
             </PermissionGuard>
           </CardHeader>
           <CardContent>
@@ -460,6 +501,7 @@ export function ProjectDetailsPage() {
 
       <FormDialog open={editOpen} onClose={() => setEditOpen(false)} title="Edit Project" size="lg">
         <form onSubmit={handleSubmit((v) => updateMutation.mutate(v))} className="space-y-4">
+          <FormErrorAlert message={formError} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input label="Project Name" error={errors.name?.message} {...register('name')} />
             <Input label="Project Code" error={errors.code?.message} {...register('code')} />
@@ -483,18 +525,52 @@ export function ProjectDetailsPage() {
             />
             <Input label="Progress (%)" type="number" min={0} max={100} {...register('progress', { valueAsNumber: true })} />
           </div>
-          <Select
-            label="Department"
-            placeholder="Unassigned"
-            options={(departmentsQuery.data?.items ?? []).map((d) => ({
-              label: d.name,
-              value: d.id,
-            }))}
-            {...register('department')}
-          />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input label="Start Date" type="date" {...register('startDate')} />
-            <Input label="End Date" type="date" {...register('endDate')} />
+            {canReadDepartments && (
+              <Select
+                label="Department"
+                placeholder="Unassigned"
+                error={errors.department?.message}
+                options={(departmentsQuery.data?.items ?? []).map((d) => ({
+                  label: d.name,
+                  value: d.id,
+                }))}
+                {...register('department')}
+              />
+            )}
+            {canReadUsers && (
+              <Select
+                label="Project Manager"
+                placeholder="Unassigned"
+                error={errors.manager?.message}
+                options={(usersQuery.data?.items ?? []).map((u) => ({
+                  label: u.name,
+                  value: u.id,
+                }))}
+                {...register('manager')}
+              />
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Input
+              label="Start Date"
+              type="date"
+              error={errors.startDate?.message}
+              {...register('startDate')}
+            />
+            <Input
+              label="End Date"
+              type="date"
+              error={errors.endDate?.message}
+              {...register('endDate')}
+            />
+            <Input
+              label="Budget"
+              type="number"
+              min={0}
+              error={errors.budget?.message}
+              {...register('budget', { setValueAs: (v) => (v === '' ? undefined : Number(v)) })}
+            />
           </div>
           <Textarea label="Description" {...register('description')} />
           <div className="flex justify-end gap-2 pt-2">

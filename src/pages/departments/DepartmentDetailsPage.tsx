@@ -24,6 +24,8 @@ import { FormDialog } from '@/components/common/ConfirmDialog'
 import { PermissionGuard } from '@/components/guards/PermissionGuard'
 import { EmptyState, ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
 import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
+import { FormErrorAlert } from '@/components/common/FormErrorAlert'
 
 type DepartmentValues = z.infer<typeof departmentSchema>
 
@@ -34,6 +36,9 @@ export function DepartmentDetailsPage() {
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState('employees')
   const [editOpen, setEditOpen] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const canReadUsers = hasPermission(PERMISSIONS.USER_READ)
+  const canAssignManager = hasPermission(PERMISSIONS.DEPARTMENT_ASSIGN_MANAGER)
 
   const deptQuery = useQuery({
     queryKey: ['departments', id],
@@ -63,6 +68,7 @@ export function DepartmentDetailsPage() {
   const usersQuery = useQuery({
     queryKey: ['users', 'manager-options'],
     queryFn: () => userService.getUsers({ limit: 100 }),
+    enabled: canReadUsers && canAssignManager,
     retry: false,
   })
 
@@ -70,6 +76,7 @@ export function DepartmentDetailsPage() {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<DepartmentValues>({
     resolver: zodResolver(departmentSchema),
@@ -82,12 +89,12 @@ export function DepartmentDetailsPage() {
         code: deptQuery.data.code || '',
         description: deptQuery.data.description || '',
         location: deptQuery.data.location || '',
+        budget: typeof deptQuery.data.budget === 'number' ? deptQuery.data.budget : undefined,
+        status: (deptQuery.data.status as 'active' | 'inactive') || 'active',
         manager: deptQuery.data.managerId || deptQuery.data.manager?.id || deptQuery.data.manager?._id || '',
       })
     }
   }, [deptQuery.data, reset])
-
-  const canAssignManager = hasPermission(PERMISSIONS.DEPARTMENT_ASSIGN_MANAGER)
 
   const updateMutation = useMutation({
     mutationFn: async (values: DepartmentValues) => {
@@ -96,8 +103,13 @@ export function DepartmentDetailsPage() {
         code: values.code,
         description: values.description,
         location: values.location,
+        budget:
+          typeof values.budget === 'number' && !Number.isNaN(values.budget)
+            ? values.budget
+            : undefined,
+        status: values.status,
       })
-      if (canAssignManager) {
+      if (canAssignManager && canReadUsers) {
         await departmentService.assignManager(id, { manager: values.manager || null })
       }
       return updated
@@ -106,8 +118,21 @@ export function DepartmentDetailsPage() {
       toast.success('Department updated')
       queryClient.invalidateQueries({ queryKey: ['departments'] })
       setEditOpen(false)
+      setFormError(null)
     },
-    onError: (err) => toast.error('Update failed', normalizeApiError(err).message),
+    onError: (err) => {
+      const result = applyServerErrors(err, setError, [
+        'name',
+        'code',
+        'description',
+        'manager',
+        'location',
+        'budget',
+        'status',
+      ])
+      setFormError(result.messages.length > 0 ? result.messages.join(' ') : null)
+      toast.error('Update failed', normalizeApiError(err).message)
+    },
   })
 
   if (deptQuery.isLoading) return <LoadingSpinner />
@@ -130,7 +155,12 @@ export function DepartmentDetailsPage() {
         ]}
         actions={
           <PermissionGuard permission={PERMISSIONS.DEPARTMENT_UPDATE}>
-            <Button onClick={() => setEditOpen(true)}>
+            <Button
+              onClick={() => {
+                setFormError(null)
+                setEditOpen(true)
+              }}
+            >
               <Edit3 className="h-4 w-4" />
               Edit Department
             </Button>
@@ -256,16 +286,18 @@ export function DepartmentDetailsPage() {
 
       <FormDialog open={editOpen} onClose={() => setEditOpen(false)} title="Edit Department">
         <form onSubmit={handleSubmit((v) => updateMutation.mutate(v))} className="space-y-4">
+          <FormErrorAlert message={formError} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input label="Department Name" error={errors.name?.message} {...register('name')} />
             <Input label="Code" error={errors.code?.message} {...register('code')} />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input label="Location" {...register('location')} />
-            {canAssignManager && (
+            <Input label="Location" error={errors.location?.message} {...register('location')} />
+            {canAssignManager && canReadUsers && (
               <Select
                 label="Manager"
                 placeholder="Unassigned"
+                error={errors.manager?.message}
                 options={(usersQuery.data?.items ?? []).map((u) => ({
                   label: u.name,
                   value: u.id,
@@ -274,7 +306,25 @@ export function DepartmentDetailsPage() {
               />
             )}
           </div>
-          <Textarea label="Description" {...register('description')} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input
+              label="Budget"
+              type="number"
+              min={0}
+              error={errors.budget?.message}
+              {...register('budget', { setValueAs: (v) => (v === '' ? undefined : Number(v)) })}
+            />
+            <Select
+              label="Status"
+              error={errors.status?.message}
+              options={[
+                { label: 'Active', value: 'active' },
+                { label: 'Inactive', value: 'inactive' },
+              ]}
+              {...register('status')}
+            />
+          </div>
+          <Textarea label="Description" error={errors.description?.message} {...register('description')} />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
               Cancel

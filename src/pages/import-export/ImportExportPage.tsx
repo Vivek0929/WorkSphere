@@ -50,10 +50,23 @@ export function ImportExportPage() {
     },
     onSuccess: (res) => {
       setResult(res)
-      toast.success(
-        'CSV import completed',
-        `Created: ${res.created ?? 0}, Skipped: ${res.skipped ?? 0}, Failed: ${res.failed ?? 0}`,
-      )
+      const created = res.created ?? 0
+      const failed = res.failed ?? 0
+      const skipped = res.skipped ?? 0
+      const summary = `Created: ${created}, Skipped: ${skipped}, Failed: ${failed}`
+      const rowMessages = (res.errors ?? [])
+        .slice(0, 3)
+        .map((e) => `${e.row ? `Row ${e.row}: ` : ''}${e.message}`)
+        .join(' | ')
+      const description = rowMessages ? `${summary}. ${rowMessages}` : summary
+
+      if (created === 0 && failed > 0) {
+        toast.error('CSV import failed', description)
+      } else if (failed > 0 || skipped > 0) {
+        toast.warning('CSV import completed with issues', description)
+      } else {
+        toast.success('CSV import completed', description)
+      }
       setProgress(0)
     },
     onError: (err) => {

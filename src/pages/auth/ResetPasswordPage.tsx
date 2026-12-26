@@ -9,7 +9,7 @@ import { authService } from '@/services/auth.service'
 import { useToast } from '@/context/ToastContext'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
 
 type FormValues = z.infer<typeof resetPasswordSchema>
 
@@ -22,6 +22,7 @@ export function ResetPasswordPage() {
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(resetPasswordSchema),
@@ -40,7 +41,8 @@ export function ResetPasswordPage() {
       toast.success('Password reset', 'You can now sign in with your new password.')
       navigate('/login', { replace: true })
     } catch (err) {
-      setServerError(normalizeApiError(err).message)
+      const result = applyServerErrors(err, setError, ['token', 'password', 'confirmPassword'])
+      setServerError(result.messages.length > 0 ? result.messages.join(' ') : null)
     }
   }
 

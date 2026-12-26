@@ -24,6 +24,8 @@ import { Input, Select } from '@/components/ui/Input'
 import type { Organization } from '@/types/models'
 import { formatDate } from '@/utils/format'
 import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
+import { FormErrorAlert } from '@/components/common/FormErrorAlert'
 
 type OrgFormValues = z.infer<typeof organizationSchema>
 
@@ -41,6 +43,7 @@ export function OrganizationsListPage() {
 
   const [createOpen, setCreateOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<Organization | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const isSuperAdmin = user?.role === ROLES.SUPER_ADMIN
 
@@ -59,6 +62,7 @@ export function OrganizationsListPage() {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<OrgFormValues>({
     resolver: zodResolver(organizationSchema),
@@ -76,9 +80,25 @@ export function OrganizationsListPage() {
       toast.success('Organization created', `${created.name} is ready.`)
       queryClient.invalidateQueries({ queryKey: ['organizations'] })
       setCreateOpen(false)
+      setFormError(null)
       reset({ status: 'active' })
     },
-    onError: (err) => toast.error('Creation failed', normalizeApiError(err).message),
+    onError: (err) => {
+      const result = applyServerErrors(err, setError, [
+        'name',
+        'slug',
+        'email',
+        'phone',
+        'website',
+        'industry',
+        'address',
+        'city',
+        'country',
+        'status',
+      ])
+      setFormError(result.messages.length > 0 ? result.messages.join(' ') : null)
+      toast.error('Creation failed', normalizeApiError(err).message)
+    },
   })
 
   const deleteMutation = useMutation({
@@ -179,7 +199,12 @@ export function OrganizationsListPage() {
         breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Organizations' }]}
         actions={
           <PermissionGuard permission={PERMISSIONS.ORGANIZATION_CREATE}>
-            <Button onClick={() => setCreateOpen(true)}>
+            <Button
+              onClick={() => {
+                setFormError(null)
+                setCreateOpen(true)
+              }}
+            >
               <Plus className="h-4 w-4" />
               New Organization
             </Button>
@@ -246,6 +271,7 @@ export function OrganizationsListPage() {
           onSubmit={handleSubmit((values) => createMutation.mutate(values))}
           className="space-y-4"
         >
+          <FormErrorAlert message={formError} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input label="Organization Name" error={errors.name?.message} {...register('name')} />
             <Input label="Slug (optional)" placeholder="acme-corp" error={errors.slug?.message} {...register('slug')} />

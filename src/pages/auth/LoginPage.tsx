@@ -11,11 +11,12 @@ import { useToast } from '@/context/ToastContext'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
 
 type LoginFormValues = z.infer<typeof loginSchema>
 
 export function LoginPage() {
-  const { login } = useAuth()
+  const { login, sessionExpired } = useAuth()
   const toast = useToast()
   const navigate = useNavigate()
   const location = useLocation()
@@ -28,6 +29,7 @@ export function LoginPage() {
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -46,10 +48,18 @@ export function LoginPage() {
       navigate(from, { replace: true })
     } catch (err) {
       const apiErr = normalizeApiError(err)
-      if (apiErr.message.toLowerCase().includes('multiple organizations')) {
+      const result = applyServerErrors(err, setError, ['email', 'password', 'organizationSlug'])
+      if (
+        apiErr.code === 'MULTIPLE_ORGANIZATIONS' ||
+        apiErr.message.toLowerCase().includes('multiple organization')
+      ) {
         setShowOrgSlug(true)
       }
-      setServerError(apiErr.message)
+      if (result.messages.length > 0) {
+        setServerError(result.messages.join(' '))
+      } else {
+        setServerError(null)
+      }
     }
   }
 
@@ -62,6 +72,11 @@ export function LoginPage() {
         {serverError && (
           <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
             {serverError}
+          </div>
+        )}
+        {!serverError && sessionExpired && (
+          <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800">
+            Your session has expired. Please sign in again.
           </div>
         )}
 

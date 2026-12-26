@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Controller, useForm } from 'react-hook-form'
@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
 import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
+import { FormErrorAlert } from '@/components/common/FormErrorAlert'
 
 type SettingsValues = z.infer<typeof organizationSettingsSchema>
 
@@ -30,6 +32,7 @@ export function OrganizationSettingsPage() {
   const { id = '' } = useParams()
   const toast = useToast()
   const queryClient = useQueryClient()
+  const [formError, setFormError] = useState<string | null>(null)
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['organizations', id, 'settings'],
@@ -42,6 +45,7 @@ export function OrganizationSettingsPage() {
     control,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<SettingsValues>({
     resolver: zodResolver(organizationSettingsSchema),
@@ -117,8 +121,29 @@ export function OrganizationSettingsPage() {
     onSuccess: () => {
       toast.success('Settings saved', 'Organization preferences have been updated.')
       queryClient.invalidateQueries({ queryKey: ['organizations', id, 'settings'] })
+      setFormError(null)
     },
-    onError: (err) => toast.error('Save failed', normalizeApiError(err).message),
+    onError: (err) => {
+      const result = applyServerErrors(err, setError, [
+        'timezone',
+        'workingHoursStart',
+        'workingHoursEnd',
+        'workingDays',
+        'lateGraceMinutes',
+        'halfDayMinutes',
+        'currency',
+        'dateFormat',
+        'allowSelfRegistration',
+        'notificationsEmail',
+        'notificationsInApp',
+        'featureAttendance',
+        'featureWorkflows',
+        'featureDocuments',
+        'maxUsers',
+      ])
+      setFormError(result.messages.length > 0 ? result.messages.join(' ') : null)
+      toast.error('Save failed', normalizeApiError(err).message)
+    },
   })
 
   if (isLoading) return <LoadingSpinner />
@@ -144,6 +169,7 @@ export function OrganizationSettingsPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit((v) => saveMutation.mutate(v))} className="space-y-5">
+            <FormErrorAlert message={formError} />
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Input label="Timezone" error={errors.timezone?.message} {...register('timezone')} />
               <Input

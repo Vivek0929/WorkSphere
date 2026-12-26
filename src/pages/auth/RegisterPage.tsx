@@ -10,7 +10,7 @@ import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
 
 type RegisterFormValues = z.infer<typeof registerSchema>
 
@@ -25,6 +25,7 @@ export function RegisterPage() {
     register,
     handleSubmit,
     watch,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
@@ -58,7 +59,18 @@ export function RegisterPage() {
         navigate('/verify-email', { replace: true })
       }
     } catch (err) {
-      setServerError(normalizeApiError(err).message)
+      const result = applyServerErrors(err, setError, [
+        'firstName',
+        'lastName',
+        'email',
+        'password',
+        'confirmPassword',
+        'organizationName',
+        'organizationSlug',
+        'phone',
+        'designation',
+      ])
+      setServerError(result.messages.length > 0 ? result.messages.join(' ') : null)
     }
   }
 

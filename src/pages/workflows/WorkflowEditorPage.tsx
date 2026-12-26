@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useFieldArray, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -19,6 +19,8 @@ import { Button } from '@/components/ui/Button'
 import { Input, Select, Textarea } from '@/components/ui/Input'
 import { ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
 import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
+import { FormErrorAlert } from '@/components/common/FormErrorAlert'
 
 type WorkflowFormValues = z.infer<typeof workflowSchema>
 
@@ -33,6 +35,7 @@ export function WorkflowEditorPage() {
   const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
+  const [formError, setFormError] = useState<string | null>(null)
 
   const existingQuery = useQuery({
     queryKey: ['workflows', id],
@@ -45,6 +48,7 @@ export function WorkflowEditorPage() {
     control,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<WorkflowFormValues>({
     resolver: zodResolver(workflowSchema),
@@ -137,7 +141,18 @@ export function WorkflowEditorPage() {
       queryClient.invalidateQueries({ queryKey: ['workflows'] })
       navigate(`/workflows/${saved.id}`)
     },
-    onError: (err) => toast.error('Save failed', normalizeApiError(err).message),
+    onError: (err) => {
+      const result = applyServerErrors(err, setError, [
+        'name',
+        'description',
+        'triggerType',
+        'triggerConfigJson',
+        'conditions',
+        'actions',
+      ])
+      setFormError(result.messages.length > 0 ? result.messages.join(' ') : null)
+      toast.error('Save failed', normalizeApiError(err).message)
+    },
   })
 
   if (isEditing && existingQuery.isLoading) return <LoadingSpinner />
@@ -169,6 +184,7 @@ export function WorkflowEditorPage() {
         onSubmit={handleSubmit((v) => saveMutation.mutate(v))}
         className="space-y-6 max-w-4xl"
       >
+        <FormErrorAlert message={formError} />
         <Card>
           <CardHeader>
             <CardTitle>General Information</CardTitle>

@@ -21,6 +21,8 @@ import {
   hasPermission as checkPermission,
   resolveEffectivePermissions,
 } from '@/constants/permissions'
+import { ServerUnreachable } from '@/components/common/StateFeedback'
+import { normalizeApiError } from '@/utils/apiError'
 import type { LoginPayload, OrganizationRef, RegisterPayload, User } from '@/types/models'
 
 interface AuthContextValue {
@@ -28,6 +30,7 @@ interface AuthContextValue {
   permissions: string[]
   isAuthenticated: boolean
   isLoading: boolean
+  sessionExpired: boolean
   activeOrganizationId: string | null
   organizations: OrganizationRef[]
   setOrganizationId: (id: string | null) => void
@@ -46,6 +49,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient()
   const [user, setUser] = useState<User | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [serverUnreachable, setServerUnreachable] = useState(false)
+  const [sessionExpired, setSessionExpired] = useState(false)
   const [activeOrgId, setActiveOrgIdState] = useState<string | null>(() =>
     getActiveOrganizationId(),
   )
@@ -76,17 +81,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const me = await authService.getMe()
       setUser(me)
+      setSessionExpired(false)
       syncOrganizationContext(me)
       return me
-    } catch {
-      setUser(null)
+    } catch (err) {
+      const status = normalizeApiError(err).status
+      if (status === 401 || status === 403) {
+        setUser(null)
+      }
       return null
+    }
+  }, [syncOrganizationContext])
+
+  const loadSession = useCallback(async (): Promise<void> => {
+    setIsLoading(true)
+    setServerUnreachable(false)
+    try {
+      const me = await authService.getMe()
+      setUser(me)
+      syncOrganizationContext(me)
+    } catch (err) {
+      const status = normalizeApiError(err).status
+      if (status === 401 || status === 403) {
+        // Real auth rejection: treat as signed out.
+        setUser(null)
+      } else {
+        // Network error, 5xx, timeout: keep the stored token and show retry state.
+        setServerUnreachable(true)
+      }
+    } finally {
+      setIsLoading(false)
     }
   }, [syncOrganizationContext])
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
       setUser(null)
+      setSessionExpired(true)
       setActiveOrganizationId(null)
       setActiveOrgIdState(null)
       queryClient.clear()
@@ -100,9 +131,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(me)
           syncOrganizationContext(me)
         }
-      } catch {
+      } catch (err) {
         if (active) {
-          setUser(null)
+          const status = normalizeApiError(err).status
+          if (status === 401 || status === 403) {
+            setUser(null)
+          } else {
+            setServerUnreachable(true)
+          }
         }
       } finally {
         if (active) {
@@ -121,6 +157,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (payload: LoginPayload): Promise<User> => {
       setActiveOrganizationId(null)
       setActiveOrgIdState(null)
+      setServerUnreachable(false)
+      setSessionExpired(false)
       await authService.login(payload)
       const me = await authService.getMe()
       setUser(me)
@@ -136,6 +174,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setActiveOrganizationId(null)
       setActiveOrgIdState(null)
       const res = await authService.register(payload)
+      setSessionExpired(false)
       try {
         const me = await authService.getMe()
         setUser(me)
@@ -157,6 +196,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setActiveOrganizationId(null)
       setActiveOrgIdState(null)
       setUser(null)
+      setSessionExpired(false)
       queryClient.clear()
     }
   }, [queryClient])
@@ -192,6 +232,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       permissions,
       isAuthenticated: Boolean(user),
       isLoading,
+      sessionExpired,
       activeOrganizationId: activeOrgId,
       organizations,
       setOrganizationId,
@@ -207,6 +248,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user,
       permissions,
       isLoading,
+      sessionExpired,
       activeOrgId,
       organizations,
       setOrganizationId,
@@ -216,6 +258,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       refreshUser,
     ],
   )
+
+  if (serverUnreachable && !user) {
+    return <ServerUnreachable onRetry={() => void loadSession()} />
+  }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

@@ -26,6 +26,8 @@ import { PermissionGuard } from '@/components/guards/PermissionGuard'
 import { EmptyState, ErrorState, LoadingSpinner } from '@/components/common/StateFeedback'
 import { formatDate } from '@/utils/format'
 import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
+import { FormErrorAlert } from '@/components/common/FormErrorAlert'
 
 type EmployeeEditValues = z.infer<typeof employeeEditSchema>
 
@@ -36,6 +38,10 @@ export function EmployeeDetailsPage() {
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState('overview')
   const [editOpen, setEditOpen] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const canReadDepartments = hasPermission(PERMISSIONS.DEPARTMENT_READ)
+  const isSelf = currentUser?.id === id
+  const canAssignDepartment = hasPermission(PERMISSIONS.USER_ASSIGN_DEPARTMENT) && !isSelf
 
   const userQuery = useQuery({
     queryKey: ['users', id],
@@ -64,6 +70,7 @@ export function EmployeeDetailsPage() {
   const departmentsQuery = useQuery({
     queryKey: ['departments', 'options'],
     queryFn: () => departmentService.getDepartments({ limit: 100 }),
+    enabled: canReadDepartments && canAssignDepartment,
     retry: false,
   })
 
@@ -71,13 +78,11 @@ export function EmployeeDetailsPage() {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<EmployeeEditValues>({
     resolver: zodResolver(employeeEditSchema),
   })
-
-  const isSelf = currentUser?.id === id
-  const canAssignDepartment = hasPermission(PERMISSIONS.USER_ASSIGN_DEPARTMENT) && !isSelf
 
   useEffect(() => {
     const u = userQuery.data
@@ -131,8 +136,21 @@ export function EmployeeDetailsPage() {
       toast.success('Employee updated')
       queryClient.invalidateQueries({ queryKey: ['users', id] })
       setEditOpen(false)
+      setFormError(null)
     },
-    onError: (err) => toast.error('Update failed', normalizeApiError(err).message),
+    onError: (err) => {
+      const result = applyServerErrors(err, setError, [
+        'firstName',
+        'lastName',
+        'email',
+        'department',
+        'designation',
+        'employeeId',
+        'phone',
+      ])
+      setFormError(result.messages.length > 0 ? result.messages.join(' ') : null)
+      toast.error('Update failed', normalizeApiError(err).message)
+    },
   })
 
   if (userQuery.isLoading) return <LoadingSpinner />
@@ -158,7 +176,12 @@ export function EmployeeDetailsPage() {
         ]}
         actions={
           <PermissionGuard permission={PERMISSIONS.USER_UPDATE}>
-            <Button onClick={() => setEditOpen(true)}>
+            <Button
+              onClick={() => {
+                setFormError(null)
+                setEditOpen(true)
+              }}
+            >
               <Edit3 className="h-4 w-4" />
               Edit Employee
             </Button>
@@ -326,6 +349,7 @@ export function EmployeeDetailsPage() {
 
       <FormDialog open={editOpen} onClose={() => setEditOpen(false)} title="Edit Employee">
         <form onSubmit={handleSubmit((v) => updateMutation.mutate(v))} className="space-y-4">
+          <FormErrorAlert message={formError} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input label="First Name" error={errors.firstName?.message} {...register('firstName')} />
             <Input label="Last Name" error={errors.lastName?.message} {...register('lastName')} />
@@ -340,10 +364,11 @@ export function EmployeeDetailsPage() {
             <Input label="Designation" {...register('designation')} />
             <Input label="Phone" {...register('phone')} />
           </div>
-          {canAssignDepartment && (
+          {canAssignDepartment && canReadDepartments && (
             <Select
               label="Department"
               placeholder="Unassigned"
+              error={errors.department?.message}
               options={(departmentsQuery.data?.items ?? []).map((d) => ({
                 label: d.name,
                 value: d.id,

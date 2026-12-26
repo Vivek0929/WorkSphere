@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query'
 import { auditLogService } from '@/services/auditLog.service'
 import { userService } from '@/services/user.service'
 import { useDebounce } from '@/hooks/useDebounce'
+import { useAuth } from '@/context/AuthContext'
+import { PERMISSIONS } from '@/constants/permissions'
 import { PageHeader } from '@/components/common/PageHeader'
 import { SearchInput } from '@/components/common/SearchInput'
 import { DateRangePicker } from '@/components/common/DateRangePicker'
@@ -15,6 +17,8 @@ import { formatDateTime } from '@/utils/format'
 
 export function AuditLogsPage() {
   const navigate = useNavigate()
+  const { hasPermission } = useAuth()
+  const canReadUsers = hasPermission(PERMISSIONS.USER_READ)
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(20)
   const [search, setSearch] = useState('')
@@ -47,6 +51,7 @@ export function AuditLogsPage() {
   const usersQuery = useQuery({
     queryKey: ['users', 'options'],
     queryFn: () => userService.getUsers({ limit: 100 }),
+    enabled: canReadUsers,
     retry: false,
   })
 
@@ -117,18 +122,20 @@ export function AuditLogsPage() {
           placeholder="Search action, email, message..."
         />
         <div className="flex flex-wrap items-center gap-3">
-          <FilterDropdown
-            label="User"
-            value={userId}
-            onChange={(v) => {
-              setUserId(v)
-              setPage(1)
-            }}
-            options={(usersQuery.data?.items ?? []).map((u) => ({
-              label: u.name,
-              value: u.id,
-            }))}
-          />
+          {canReadUsers && (
+            <FilterDropdown
+              label="User"
+              value={userId}
+              onChange={(v) => {
+                setUserId(v)
+                setPage(1)
+              }}
+              options={(usersQuery.data?.items ?? []).map((u) => ({
+                label: u.name,
+                value: u.id,
+              }))}
+            />
+          )}
           <DateRangePicker
             startDate={startDate}
             endDate={endDate}

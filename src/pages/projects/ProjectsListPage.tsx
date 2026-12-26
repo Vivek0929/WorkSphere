@@ -16,6 +16,7 @@ import {
   TASK_PRIORITIES,
 } from '@/constants/roles'
 import { PERMISSIONS } from '@/constants/permissions'
+import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import { useDebounce } from '@/hooks/useDebounce'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -30,6 +31,8 @@ import { Input, Select, Textarea } from '@/components/ui/Input'
 import type { Project } from '@/types/models'
 import { formatDate } from '@/utils/format'
 import { normalizeApiError } from '@/utils/apiError'
+import { applyServerErrors } from '@/utils/formErrors'
+import { FormErrorAlert } from '@/components/common/FormErrorAlert'
 
 type ProjectValues = z.infer<typeof projectSchema>
 
@@ -37,6 +40,10 @@ export function ProjectsListPage() {
   const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
+  const { hasPermission } = useAuth()
+  const canReadDepartments = hasPermission(PERMISSIONS.DEPARTMENT_READ)
+  const canReadUsers = hasPermission(PERMISSIONS.USER_READ)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(10)
@@ -63,12 +70,14 @@ export function ProjectsListPage() {
   const departmentsQuery = useQuery({
     queryKey: ['departments', 'options'],
     queryFn: () => departmentService.getDepartments({ limit: 100 }),
+    enabled: canReadDepartments,
     retry: false,
   })
 
   const usersQuery = useQuery({
     queryKey: ['users', 'options'],
     queryFn: () => userService.getUsers({ limit: 100 }),
+    enabled: canReadUsers,
     retry: false,
   })
 
@@ -76,6 +85,7 @@ export function ProjectsListPage() {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<ProjectValues>({
     resolver: zodResolver(projectSchema),
@@ -100,9 +110,26 @@ export function ProjectsListPage() {
       toast.success('Project created', created.name)
       queryClient.invalidateQueries({ queryKey: ['projects'] })
       setCreateOpen(false)
+      setFormError(null)
       reset({ status: 'planning', priority: 'medium' })
     },
-    onError: (err) => toast.error('Creation failed', normalizeApiError(err).message),
+    onError: (err) => {
+      const result = applyServerErrors(err, setError, [
+        'name',
+        'code',
+        'description',
+        'status',
+        'priority',
+        'department',
+        'manager',
+        'startDate',
+        'endDate',
+        'budget',
+        'progress',
+      ])
+      setFormError(result.messages.length > 0 ? result.messages.join(' ') : null)
+      toast.error('Creation failed', normalizeApiError(err).message)
+    },
   })
 
   const deleteMutation = useMutation({
@@ -203,7 +230,12 @@ export function ProjectsListPage() {
         breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Projects' }]}
         actions={
           <PermissionGuard permission={PERMISSIONS.PROJECT_CREATE}>
-            <Button onClick={() => setCreateOpen(true)}>
+            <Button
+              onClick={() => {
+                setFormError(null)
+                setCreateOpen(true)
+              }}
+            >
               <Plus className="h-4 w-4" />
               New Project
             </Button>
@@ -278,6 +310,7 @@ export function ProjectsListPage() {
 
       <FormDialog open={createOpen} onClose={() => setCreateOpen(false)} title="Create Project" size="lg">
         <form onSubmit={handleSubmit((v) => createMutation.mutate(v))} className="space-y-4">
+          <FormErrorAlert message={formError} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input label="Project Name" error={errors.name?.message} {...register('name')} />
             <Input label="Project Code" placeholder="PRJ-101" error={errors.code?.message} {...register('code')} />
@@ -301,32 +334,49 @@ export function ProjectsListPage() {
             />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Select
-              label="Department"
-              placeholder="Select department (optional)"
-              options={(departmentsQuery.data?.items ?? []).map((d) => ({
-                label: d.name,
-                value: d.id,
-              }))}
-              {...register('department')}
-            />
-            <Select
-              label="Project Manager"
-              placeholder="Default to me"
-              options={(usersQuery.data?.items ?? []).map((u) => ({
-                label: u.name,
-                value: u.id,
-              }))}
-              {...register('manager')}
-            />
+            {canReadDepartments && (
+              <Select
+                label="Department"
+                placeholder="Select department (optional)"
+                error={errors.department?.message}
+                options={(departmentsQuery.data?.items ?? []).map((d) => ({
+                  label: d.name,
+                  value: d.id,
+                }))}
+                {...register('department')}
+              />
+            )}
+            {canReadUsers && (
+              <Select
+                label="Project Manager"
+                placeholder="Default to me"
+                error={errors.manager?.message}
+                options={(usersQuery.data?.items ?? []).map((u) => ({
+                  label: u.name,
+                  value: u.id,
+                }))}
+                {...register('manager')}
+              />
+            )}
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Input label="Start Date" type="date" {...register('startDate')} />
-            <Input label="End Date" type="date" {...register('endDate')} />
+            <Input
+              label="Start Date"
+              type="date"
+              error={errors.startDate?.message}
+              {...register('startDate')}
+            />
+            <Input
+              label="End Date"
+              type="date"
+              error={errors.endDate?.message}
+              {...register('endDate')}
+            />
             <Input
               label="Budget"
               type="number"
               min={0}
+              error={errors.budget?.message}
               {...register('budget', { setValueAs: (v) => (v === '' ? undefined : Number(v)) })}
             />
           </div>
